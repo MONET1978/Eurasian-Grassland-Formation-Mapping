@@ -58,6 +58,7 @@ from sklearn.metrics import accuracy_score
 from sklearn.preprocessing import StandardScaler
 
 BASE = Path(__file__).resolve().parent
+PROJECT_ROOT = BASE.parents[3]  # .../Eurasia_code
 sys.path.insert(0, str(BASE))
 import Transformer_1130 as T  # noqa: E402  复用数据加载、分组、切分、评估口径
 
@@ -221,8 +222,8 @@ def main():
     print(f"CONFIG={CONFIG}")
 
     train_csv = Path(os.environ.get(
-        "TRAIN_CSV", str(BASE / "traindata" / "XJtraindata20250626_2.csv")))
-    mapping_csv = BASE / "traindata" / "XJtraindata20250626_2_class_mapping.csv"
+        "TRAIN_CSV", str(PROJECT_ROOT / "traindata" / "XJtraindata20250626_2.csv")))
+    mapping_csv = PROJECT_ROOT / "traindata" / "XJtraindata20250626_2_class_mapping.csv"
 
     class_mapping = pd.read_csv(mapping_csv, encoding="utf-8-sig")
     (X, y_formation, y_alliance, coord, feature_cols, group_ids, group_names,
@@ -264,7 +265,7 @@ def main():
     rf_f = fit_rf(X, y_formation, SEED)
     rf_a = fit_rf(X, y_alliance, SEED)
 
-    out_dir = BASE / f"models{datetime.datetime.now():%Y%m%d}" / "rf"
+    out_dir = PROJECT_ROOT / "results" / f"rf_{datetime.datetime.now():%Y%m%d}"
     out_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump(rf_f, out_dir / "rf_formation.joblib")
     joblib.dump(rf_a, out_dir / "rf_alliance.joblib")

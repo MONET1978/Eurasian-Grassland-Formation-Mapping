@@ -14,7 +14,7 @@ import pandas as pd
 SRC = 'traindata/GEEdownload/GEE12_02'
 OUT = f'{SRC}/EA_QTP_traindata_12_02.csv'
 REF = 'traindata/XJtraindata20250626_2.csv'
-POINTS = 'Samples/upload/EA_QTP_samples_gee1202.csv'
+POINTS = 'traindata/samples/upload/EA_QTP_samples_gee1202.csv'
 
 
 def decimals(c):

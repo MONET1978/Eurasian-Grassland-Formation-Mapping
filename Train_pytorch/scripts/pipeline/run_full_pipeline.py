@@ -38,21 +38,19 @@ import numpy as np
 import pandas as pd
 
 # 以项目根目录为基准，避免从不同目录运行时找不到模块
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-DATA_PATH = PROJECT_ROOT / "data/reference/author_dataset/traindata20250626_2.csv"
-MAPPING_PATH = (
-    PROJECT_ROOT / "data/reference/author_dataset/traindata20250626_2_class_mapping.csv"
-)
-MODEL_DIR = PROJECT_ROOT / "data/outputs/models"
+DATA_PATH = PROJECT_ROOT / "traindata/XJtraindata20250626_2.csv"
+MAPPING_PATH = PROJECT_ROOT / "traindata/XJtraindata20250626_2_class_mapping.csv"
+MODEL_DIR = PROJECT_ROOT / "results/pipeline/models"
 HIERARCHY_DIR = MODEL_DIR / "hierarchy"
-MAP_DIR = PROJECT_ROOT / "data/outputs/maps"
-FIGURE_DIR = PROJECT_ROOT / "data/outputs/figures"
-AUDIT_DIR = PROJECT_ROOT / "data/outputs/raster_audit"
-FEATURE_DIR = PROJECT_ROOT / "data/processed/features"
-RUN_ROOT = PROJECT_ROOT / "experiments/runs"
+MAP_DIR = PROJECT_ROOT / "results/pipeline/maps"
+FIGURE_DIR = PROJECT_ROOT / "results/pipeline/figures"
+AUDIT_DIR = PROJECT_ROOT / "results/pipeline/raster_audit"
+FEATURE_DIR = PROJECT_ROOT / "results/pipeline/features"
+RUN_ROOT = PROJECT_ROOT / "results/pipeline/runs"
 
 STAGE_ORDER = ["audit", "train", "evaluate", "preprocess", "predict", "render"]
 MIN_VALID_FRACTION = 0.5

@@ -13,8 +13,9 @@ import numpy as np
 import pandas as pd
 
 BASE = Path(__file__).resolve().parent
-PT_DIR = BASE / "results1202"
-TF_DIR = BASE / "results_tf1202"
+PROJECT_ROOT = BASE.parents[3]
+PT_DIR = PROJECT_ROOT / "results" / "20261202_dnn_pytorch"
+TF_DIR = PROJECT_ROOT / "results" / "20261202_dnn_tensorflow"
 OUT = TF_DIR / "fig_tf_vs_pytorch.png"
 
 # 中文字体（macOS 自带）

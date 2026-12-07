@@ -25,7 +25,7 @@ RF 没有 logits，只能给 predict_proba。且叶子投票使大量类别概�
 - 训练折、monitor 折、留出折的教师软标签均来自只见过训练折的 RF。
 
 【不污染既有成果】
-不改动任何原有文件；仅新增本脚本，结果写到 models20261130/distill/rf_kd_dnn_results.json。
+不改动任何原有文件；仅新增本脚本，结果写到 results/distill/rf_kd_dnn_results.json。
 """
 import os
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
@@ -43,6 +43,7 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import accuracy_score, f1_score
 
 BASE = Path(__file__).resolve().parent
+PROJECT_ROOT = BASE.parents[3]  # .../Eurasia_code
 sys.path.insert(0, str(BASE))
 import Transformer_1130 as T        # noqa: E402  数据加载 / 权重 / 切分 / 指标
 import RF_1130 as R                 # noqa: E402  复用 RF 教师的全部超参
@@ -51,7 +52,7 @@ DEVICE = T.DEVICE
 CONFIG = T.CONFIG
 SEED = T.SEED
 KD = {"alpha": 0.5, "temperature": 2.0}
-OUT_DIR = BASE / "models20261130" / "distill"
+OUT_DIR = PROJECT_ROOT / "results" / "distill"
 
 
 class MLP(nn.Module):
@@ -148,10 +149,9 @@ def task_metrics(y_true, y_pred):
 def print_comparison(this_res):
     """把本次结果与已有的基线 / KD 结果并排打印（只读，不修改任何文件）。"""
     loaded = {}
-    for name, rel in [("RF (teacher)", "models20261130/rf/rf_results.json"),
-                      ("Transformer+KD(←DNN)", "models20261130/distill/kd_transformer_results.json"),
-                      ("DNN+KD(←Transformer)", "models20261130/distill/kd_dnn_results.json")]:
-        p = BASE / rel
+    for name, p in [("RF (teacher)", PROJECT_ROOT / "results/rf/rf_results.json"),
+                    ("Transformer+KD(←DNN)", PROJECT_ROOT / "results/distill/kd_transformer_results.json"),
+                    ("DNN+KD(←Transformer)", PROJECT_ROOT / "results/distill/kd_dnn_results.json")]:
         if p.exists():
             try:
                 loaded[name] = json.load(open(p, encoding="utf-8"))
@@ -184,8 +184,8 @@ def print_comparison(this_res):
 
 
 def main():
-    mapping_csv = BASE / "traindata" / "XJtraindata20250626_2_class_mapping.csv"
-    train_csv = BASE / "traindata" / "XJtraindata20250626_2.csv"
+    mapping_csv = PROJECT_ROOT / "traindata" / "XJtraindata20250626_2_class_mapping.csv"
+    train_csv = PROJECT_ROOT / "traindata" / "XJtraindata20250626_2.csv"
     class_mapping = pd.read_csv(mapping_csv, encoding="utf-8-sig")
     (X, yf, ya, coord, feature_cols, group_ids, group_names,
      fe_enc, ae_enc) = T.load_and_prepare_data(train_csv, class_mapping)

@@ -14,7 +14,7 @@ DNN（其块外 OOF：Formation 0.507 / Alliance 0.362）的表现，或至少�
 - 损失：loss = (1-α)·CE_hard + α·T²·KL(student‖teacher)（α=0.5, T=2）。
 
 【不污染既有成果】
-不改动任何原有文件；仅新增本脚本，结果写到 models20261130/distill/。
+不改动任何原有文件；仅新增本脚本，结果写到 results/distill/。
 """
 import os
 os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
@@ -32,6 +32,7 @@ from sklearn.cluster import KMeans
 from sklearn.metrics import accuracy_score, f1_score
 
 BASE = Path(__file__).resolve().parent
+PROJECT_ROOT = BASE.parents[3]  # .../Eurasia_code
 sys.path.insert(0, str(BASE))
 import Transformer_1130 as T  # noqa: E402
 
@@ -39,7 +40,7 @@ DEVICE = T.DEVICE
 CONFIG = T.CONFIG
 SEED = T.SEED
 KD = {"alpha": 0.5, "temperature": 2.0}
-OUT_DIR = BASE / "models20261130" / "distill"
+OUT_DIR = PROJECT_ROOT / "results" / "distill"
 
 
 class MLP(nn.Module):
@@ -114,8 +115,8 @@ def pred_flat(model, x):
 
 
 def main():
-    mapping_csv = BASE / "traindata" / "XJtraindata20250626_2_class_mapping.csv"
-    train_csv = BASE / "traindata" / "XJtraindata20250626_2.csv"
+    mapping_csv = PROJECT_ROOT / "traindata" / "XJtraindata20250626_2_class_mapping.csv"
+    train_csv = PROJECT_ROOT / "traindata" / "XJtraindata20250626_2.csv"
     class_mapping = pd.read_csv(mapping_csv, encoding="utf-8-sig")
     (X, yf, ya, coord, feature_cols, group_ids, group_names,
      fe_enc, ae_enc) = T.load_and_prepare_data(train_csv, class_mapping)

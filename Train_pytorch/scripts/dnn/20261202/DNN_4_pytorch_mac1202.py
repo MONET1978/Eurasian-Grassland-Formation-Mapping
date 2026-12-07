@@ -763,13 +763,14 @@ if __name__ == "__main__":
     print(f"CONFIG: {CONFIG}")
 
     BASE_DIR = Path(__file__).resolve().parent
-    RESULT_DIR = BASE_DIR / 'results1202'
+    PROJECT_ROOT = BASE_DIR.parents[3]  # .../Eurasia_code
+    RESULT_DIR = PROJECT_ROOT / 'results' / '20261202_dnn_pytorch'
     RESULT_DIR.mkdir(parents=True, exist_ok=True)
 
     #====================配置区====================
     train_csv = Path(os.environ.get(
-        'TRAIN_CSV', str(BASE_DIR.parent / 'traindata' / 'XJtraindata20250626_2.csv')))
-    mapping_csv = BASE_DIR.parent / 'traindata' / 'XJtraindata20250626_2_class_mapping.csv'
+        'TRAIN_CSV', str(PROJECT_ROOT / 'traindata' / 'XJtraindata20250626_2.csv')))
+    mapping_csv = PROJECT_ROOT / 'traindata' / 'XJtraindata20250626_2_class_mapping.csv'
     # 可用环境变量覆盖，便于冒烟测试
     if os.environ.get('MAX_EPOCHS'):
         CONFIG['max_epochs'] = int(os.environ['MAX_EPOCHS'])

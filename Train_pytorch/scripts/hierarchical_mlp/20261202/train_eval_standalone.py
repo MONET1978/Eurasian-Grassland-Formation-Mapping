@@ -40,12 +40,10 @@ from torch import nn
 
 # ==================== 全局配置 ====================
 BASE_DIR = Path(__file__).resolve().parent
-# 兼容脚本放在 fullpipeline/ 或 Train_pytorch/ 两种情况，保证 traindata 路径正确
-PROJECT_ROOT = (BASE_DIR.parent if (BASE_DIR.parent / "traindata").exists()
-                else BASE_DIR.parents[1])          # .../Eurasia_code
+PROJECT_ROOT = BASE_DIR.parents[3]          # .../Eurasia_code
 DATA_PATH = PROJECT_ROOT / "traindata" / "XJtraindata20250626_2.csv"
 MAPPING_PATH = PROJECT_ROOT / "traindata" / "XJtraindata20250626_2_class_mapping.csv"
-OUT_DIR = BASE_DIR / "results_standalone"
+OUT_DIR = PROJECT_ROOT / "results" / "20261202_pipeline_standalone"
 
 EXCLUDED_COLUMNS = ["Index", "Alliance", "X", "Y", "num", "Formation"]
 MIN_TRAIN_BATCH = 2

@@ -506,9 +506,10 @@ if __name__ == "__main__":
     print(f"CONFIG={CONFIG}")
 
     BASE_DIR = Path(__file__).resolve().parent
+    PROJECT_ROOT = BASE_DIR.parents[3]  # .../Eurasia_code
     train_csv = Path(os.environ.get(
-        "TRAIN_CSV", str(BASE_DIR / "traindata" / "XJtraindata20250626_2.csv")))
-    mapping_csv = BASE_DIR / "traindata" / "XJtraindata20250626_2_class_mapping.csv"
+        "TRAIN_CSV", str(PROJECT_ROOT / "traindata" / "XJtraindata20250626_2.csv")))
+    mapping_csv = PROJECT_ROOT / "traindata" / "XJtraindata20250626_2_class_mapping.csv"
 
     class_mapping = pd.read_csv(mapping_csv, encoding="utf-8-sig")
     (X, y_formation, y_alliance, coord, feature_cols, group_ids, group_names,
@@ -526,7 +527,7 @@ if __name__ == "__main__":
 
     # 2) 最终部署模型（全量训练并保存）
     save_date = datetime.datetime.now().strftime("%Y%m%d")
-    model_dir = BASE_DIR / f"models{save_date}" / "transformer"
+    model_dir = PROJECT_ROOT / "results" / f"transformer_{save_date}" / "transformer"
     train_and_save_final(X, y_formation, y_alliance, feature_cols, group_ids, group_names,
                          (formation_encoder, alliance_encoder), model_dir)
 

@@ -18,7 +18,7 @@
 #   Formation、Alliance e2e、Alliance oracle 三个层级的 OA / Macro-F1 / Weighted-F1 /
 #   Balanced-Acc / Kappa（含 bootstrap 置信区间）、per-class 表、混淆矩阵与报告。
 #
-# 输出目录（默认）：Train_pytorch/Results_QTP1207_R4
+# 输出目录（默认）：results/QTP1207_R4
 from __future__ import annotations
 
 import argparse
@@ -53,18 +53,18 @@ BASE_DIR = Path(__file__).resolve().parent
 
 
 def _find_project_root(start: Path) -> Path:
-    """向上查找同时包含 traindata/ 与 Samples/ 的项目根目录。"""
+    """向上查找同时包含 traindata/ 与 results/ 的项目根目录。"""
     for candidate in (start, *start.parents):
-        if (candidate / "traindata").is_dir() and (candidate / "Samples").is_dir():
+        if (candidate / "traindata").is_dir() and (candidate / "results").is_dir():
             return candidate
     raise FileNotFoundError(
-        f"无法从 {start} 向上定位项目根目录（需同时包含 traindata/ 与 Samples/）")
+        f"无法从 {start} 向上定位项目根目录（需同时包含 traindata/ 与 results/）")
 
 
 PROJECT_ROOT = _find_project_root(BASE_DIR)
 DEFAULT_DATA = PROJECT_ROOT / "traindata" / "QTP_traindata1207.csv"
-DEFAULT_OUT = PROJECT_ROOT / "Train_pytorch" / "Results_QTP1207_R4"
-SMOKE_OUT = PROJECT_ROOT / "Train_pytorch" / "Results_QTP1207_smoke_slim"
+DEFAULT_OUT = PROJECT_ROOT / "results" / "QTP1207_R4"
+SMOKE_OUT = PROJECT_ROOT / "results" / "QTP1207_smoke_slim"
 
 META_COLUMNS = ["Index", "Alliance", "X", "Y", "num", "Formation"]
 EXPECTED_FEATURES = 315

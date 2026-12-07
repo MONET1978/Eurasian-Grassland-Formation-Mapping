@@ -349,6 +349,7 @@ if __name__ == "__main__":  # 作为主程序运行时执行以下流程
     print(f"CONFIG: {CONFIG}")  # 打印超参，便于核对是否与原 Keras 脚本一致
 
     BASE_DIR = Path(__file__).resolve().parent  # 脚本所在目录作为基准路径
+    PROJECT_ROOT = BASE_DIR.parents[3]  # 仓库根目录（.../Eurasia_code）
 
 
 
@@ -359,9 +360,9 @@ if __name__ == "__main__":  # 作为主程序运行时执行以下流程
     #====================配置区====================
     #1.训练表：需包含Index、Alliance、X、Y、Formation、num，其余列自动识别为特征
     #  可用环境变量TRAIN_CSV覆盖，便于换表训练或冒烟测试
-    train_csv = Path(os.environ.get('TRAIN_CSV', str(BASE_DIR / 'traindata' / 'XJtraindata20250626_2.csv')))  # 训练表路径（可用环境变量覆盖）
+    train_csv = Path(os.environ.get('TRAIN_CSV', str(PROJECT_ROOT / 'traindata' / 'XJtraindata20250626_2.csv')))  # 训练表路径（可用环境变量覆盖）
     #2.类别映射表（提供Eng_Formation英文名，用于小类模型文件命名）
-    mapping_csv = BASE_DIR / 'traindata' / 'XJtraindata20250626_2_class_mapping.csv'  # 类别映射表路径
+    mapping_csv = PROJECT_ROOT / 'traindata' / 'XJtraindata20250626_2_class_mapping.csv'  # 类别映射表路径
     #=============================================
 
     #先读取类别映射表：load_and_prepare_data 需要用它按 Alliance 补全 Formation/num
@@ -373,7 +374,7 @@ if __name__ == "__main__":  # 作为主程序运行时执行以下流程
 
     #模型保存目录，与原版一致按日期命名
     save_date = datetime.datetime.now().strftime('%Y%m%d')  # 当前日期字符串（YYYYMMDD）
-    model_dir = BASE_DIR / f'models{save_date}'  # 模型保存目录
+    model_dir = PROJECT_ROOT / 'results' / f'dnn_{save_date}'  # 模型保存目录
     model_dir.mkdir(parents=True, exist_ok=True)  # 递归创建目录（已存在则不报错）
 
     formation_model, small_class_models = train_and_save_all_models(  # 训练并保存全部模型

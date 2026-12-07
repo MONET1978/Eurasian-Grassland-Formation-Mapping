@@ -26,7 +26,7 @@ from sklearn.metrics import accuracy_score, classification_report
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -41,9 +41,9 @@ from src.models.hierarchical import (
 )
 from src.training.trainer import TrainingConfig, get_device
 
-DATA_PATH = PROJECT_ROOT / "data/reference/author_dataset/traindata20250626_2.csv"
-MAPPING_PATH = PROJECT_ROOT / "data/reference/author_dataset/traindata20250626_2_class_mapping.csv"
-MODEL_DIR = PROJECT_ROOT / "data/outputs/models"
+DATA_PATH = PROJECT_ROOT / "traindata" / "XJtraindata20250626_2.csv"
+MAPPING_PATH = PROJECT_ROOT / "traindata" / "XJtraindata20250626_2_class_mapping.csv"
+MODEL_DIR = PROJECT_ROOT / "results" / "pipeline" / "models"
 HIERARCHY_DIR = MODEL_DIR / "hierarchy"
 
 L2 = 0.001

@@ -486,14 +486,17 @@ if __name__ == "__main__":
     print(f"CONFIG: {CONFIG}")
 
     BASE_DIR = Path(__file__).resolve().parent
-    RESULT_DIR = Path(os.environ.get("TF_RESULT_DIR", str(BASE_DIR / "results_tf1202")))
+    PROJECT_ROOT = BASE_DIR.parents[3]  # .../Eurasia_code
+    RESULT_DIR = Path(os.environ.get(
+        "TF_RESULT_DIR", str(PROJECT_ROOT / "results" / "20261202_dnn_tensorflow")))
     RESULT_DIR.mkdir(parents=True, exist_ok=True)
 
-    data_dir = BASE_DIR.parent / "traindata"
+    data_dir = PROJECT_ROOT / "traindata"
     train_csv = Path(os.environ.get("TRAIN_CSV", str(data_dir / "XJtraindata20250626_2.csv")))
     mapping_csv = data_dir / "XJtraindata20250626_2_class_mapping.csv"
     shared_split = Path(os.environ.get(
-        "SHARED_SPLIT_CSV", str(BASE_DIR / "results1202" / "split_stratified.csv")))
+        "SHARED_SPLIT_CSV",
+        str(PROJECT_ROOT / "results" / "20261202_dnn_pytorch" / "split_stratified.csv")))
     if os.environ.get("MAX_EPOCHS"):
         CONFIG["max_epochs"] = int(os.environ["MAX_EPOCHS"])
 
@@ -509,5 +512,8 @@ if __name__ == "__main__":
     print("\n===== TensorFlow 精度汇总 =====")
     print(tf_metrics.to_string(index=False))
 
-    compare_with_pytorch(tf_metrics, BASE_DIR / "results1202" / "metrics_summary.csv", RESULT_DIR)
+    compare_with_pytorch(
+        tf_metrics,
+        PROJECT_ROOT / "results" / "20261202_dnn_pytorch" / "metrics_summary.csv",
+        RESULT_DIR)
     print(f"\n输出目录: {RESULT_DIR}")

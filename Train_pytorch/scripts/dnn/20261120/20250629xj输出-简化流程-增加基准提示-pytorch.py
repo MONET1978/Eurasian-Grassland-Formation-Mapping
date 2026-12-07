@@ -63,19 +63,20 @@ warnings.filterwarnings('ignore', category=DeprecationWarning)
 # 配置区（全部为相对路径，相对本脚本所在目录；按需修改）
 # =====================================================================
 BASE_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = BASE_DIR.parents[3]  # .../Eurasia_code
 
 # 预提取特征的训练表（可用环境变量 TRAIN_CSV 覆盖，便于小样本冒烟测试）
 TRAIN_CSV = Path(os.environ.get(
-    'TRAIN_CSV', str(BASE_DIR / 'traindata' / 'EA_QTP_traindata_11_17.csv')))
+    'TRAIN_CSV', str(PROJECT_ROOT / 'traindata' / 'EA_QTP_traindata_11_17.csv')))
 
 # 模型输出目录
-MODEL_DIR = BASE_DIR / f'models{datetime.datetime.now().strftime("%Y%m%d")}'
+MODEL_DIR = PROJECT_ROOT / 'results' / f'dnn_{datetime.datetime.now().strftime("%Y%m%d")}'
 
 # 预测输入影像文件夹（含与训练表特征列一一对应的单波段 tif；按需修改）
-PREDICT_TIF_FOLDER = BASE_DIR / 'predict' / 'tif'
+PREDICT_TIF_FOLDER = PROJECT_ROOT / 'traindata' / 'predict' / 'tif'
 
 # 预测输出结果
-PREDICT_OUTPUT_TIF = BASE_DIR / f'prediction_result_{datetime.datetime.now().strftime("%Y%m%d")}.tif'
+PREDICT_OUTPUT_TIF = PROJECT_ROOT / 'results' / f'prediction_result_{datetime.datetime.now().strftime("%Y%m%d")}.tif'
 
 # 分块大小（原文定义但实际使用 block_windows 分块，此处保留以对齐原文）
 PRED_WINDOW_SIZE = 1024

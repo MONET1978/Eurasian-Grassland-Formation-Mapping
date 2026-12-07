@@ -17,7 +17,7 @@
 #   traindata/GEEdownload/GEE12_02/EA_QTP_traindata_12_02.csv
 #   321 列 = Index/Alliance/X/Y/Formation/num + 315 特征
 #
-# 输出目录（默认 Results_hierarchy1203_EA/）：同基础版本。指标均来自实际运行。
+# 输出目录（默认 results/20261203_hierarchy_ea/）：同基础版本。指标均来自实际运行。
 from __future__ import annotations
 
 import argparse
@@ -51,13 +51,11 @@ from torch import nn
 
 # ==================== 全局常量 ====================
 BASE_DIR = Path(__file__).resolve().parent
-# 兼容脚本放在 Train_pytorch/ 或 fullpipeline/ 的情况
-PROJECT_ROOT = (BASE_DIR.parent if (BASE_DIR.parent / "traindata").exists()
-                else BASE_DIR.parents[1])
+PROJECT_ROOT = BASE_DIR.parents[3]  # .../Eurasia_code
 DEFAULT_DATA = (PROJECT_ROOT / "traindata" / "GEEdownload" / "GEE12_02"
                 / "EA_QTP_traindata_12_02.csv")
 DEFAULT_MAPPING = None
-DEFAULT_OUT = BASE_DIR / "Results_hierarchy1203_EA"
+DEFAULT_OUT = PROJECT_ROOT / "results" / "20261203_hierarchy_ea"
 
 META_COLUMNS = ["Index", "Alliance", "X", "Y", "num", "Formation"]
 EXPECTED_FEATURES = 315
@@ -1252,7 +1250,7 @@ def parse_args(argv: Sequence[str] | None = None) -> ExperimentConfig:
 
     out_dir = args.out_dir
     if out_dir is None:
-        out_dir = (BASE_DIR / "Results_smoke1203") if args.smoke else DEFAULT_OUT
+        out_dir = (PROJECT_ROOT / "results" / "20261203_hierarchy_smoke") if args.smoke else DEFAULT_OUT
     epochs = 3 if args.smoke else args.epochs
     return ExperimentConfig(
         data=args.data, mapping=args.mapping, out_dir=out_dir,

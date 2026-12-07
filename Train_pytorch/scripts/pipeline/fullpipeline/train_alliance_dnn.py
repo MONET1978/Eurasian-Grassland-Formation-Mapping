@@ -31,7 +31,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 
 # 以项目根目录为基准，避免从不同目录运行时找不到文件
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[4]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -39,9 +39,9 @@ from src.data.author_dataset import load_author_dataset
 from src.models.dnn import build_dnn
 from src.training.trainer import TrainingConfig, fit_model, get_device, predict_proba
 
-DATA_PATH = PROJECT_ROOT / "data/reference/author_dataset/traindata20250626_2.csv"
-MAPPING_PATH = PROJECT_ROOT / "data/reference/author_dataset/traindata20250626_2_class_mapping.csv"
-MODEL_DIR = PROJECT_ROOT / "data/outputs/models"
+DATA_PATH = PROJECT_ROOT / "traindata" / "XJtraindata20250626_2.csv"
+MAPPING_PATH = PROJECT_ROOT / "traindata" / "XJtraindata20250626_2_class_mapping.csv"
+MODEL_DIR = PROJECT_ROOT / "results" / "pipeline" / "models"
 
 HIDDEN_UNITS = (256, 128, 64, 32)
 DROPOUT = 0.3
@@ -65,7 +65,7 @@ def run_training(
     Args:
         data_path: 训练表 CSV 路径，默认作者数据集固定路径。
         mapping_path: 类别映射表 CSV 路径，默认作者数据集固定路径。
-        model_dir: 模型输出目录，默认 ``data/outputs/models``。
+        model_dir: 模型输出目录，默认 ``results/pipeline/models``。
         loss_type: ``focal``（论文 baseline）或 ``cce``（交叉熵对照）。
         epochs: 最大训练轮数。
         batch_size: 批大小。
