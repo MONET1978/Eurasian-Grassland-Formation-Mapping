@@ -18,7 +18,7 @@
 #   Formation、Alliance e2e、Alliance oracle 三个层级的 OA / Macro-F1 / Weighted-F1 /
 #   Balanced-Acc / Kappa（含 bootstrap 置信区间）、per-class 表、混淆矩阵与报告。
 #
-# 输出目录（默认）：results/QTP1207_R4
+# 输出目录（默认）：results/QTP1207_R4_<YYYYmmdd_HHMMSS>（每次运行独立，可回访）
 from __future__ import annotations
 
 import argparse
@@ -214,6 +214,13 @@ def load_ea_dataset(data_path: Path, *, expected_features: int = EXPECTED_FEATUR
         if logger:
             logger.warning("统一 %d 行的 Alliance 编码（同名多 num → 最小 num）：%s",
                            n_fix, multi_num.head(10).to_dict())
+
+    # num → Alliance 必须一对一：否则 name_map 的 drop_duplicates("num")
+    # 会静默丢弃一个名称，该类样本被错标为另一类（不报错却污染训练集）。
+    per_num_name = data.groupby("num")["Alliance"].nunique()
+    dup_num = per_num_name[per_num_name > 1]
+    if len(dup_num):
+        raise ValueError(f"同一 num 对应多个 Alliance 名称: {dup_num.index[:5].tolist()}")
 
     pair = data.dropna(subset=["Formation"])[["num", "Formation"]].drop_duplicates()
     if pair["num"].duplicated().any():
@@ -969,9 +976,12 @@ def run(cfg: ExperimentConfig) -> dict:
             "n_features_in": int(scaler.n_features_in_),
         },
         "class_mapping": [
-            {str(k): (int(v) if isinstance(v, (np.integer,)) else
-                      float(v) if isinstance(v, (np.floating,)) else str(v))
-             for k, v in row.items()}
+            {
+                "Alliance": str(row["Alliance"]),
+                "Formation": str(row["Formation"]),
+                "num": int(row["num"]),
+                "orig_num": int(row["orig_num"]),
+            }
             for row in dataset.mapping.drop_duplicates("num").sort_values("num")
             .to_dict(orient="records")
         ],
@@ -1001,11 +1011,28 @@ def run(cfg: ExperimentConfig) -> dict:
 
 
 # ==================== CLI ====================
+def make_run_dir(base: Path) -> Path:
+    """在 base 后追加运行时间戳；同一秒重名时追加序号，保证多次训练互不覆盖。
+
+    用 mkdir 原子创建，避免两次几乎同时启动的运行写进同一目录。
+    """
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    k = 0
+    while True:
+        name = f"{base}_{stamp}" if k == 0 else f"{base}_{stamp}_{k:02d}"
+        try:
+            Path(name).mkdir(parents=True)
+            return Path(name)
+        except FileExistsError:
+            k += 1
+
+
 def parse_args(argv: Sequence[str] | None = None) -> ExperimentConfig:
     parser = argparse.ArgumentParser(
         description="青藏高原草地 Formation→Alliance 层次分类（R4 固定方案）")
     parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
-    parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument("--out-dir", type=Path, default=None,
+                        help="输出目录基名，实际目录会自动追加运行时间戳")
     parser.add_argument("--test-size", type=float, default=0.2)
     parser.add_argument("--val-size", type=float, default=0.1)
     parser.add_argument("--epochs", type=int, default=500)
@@ -1019,9 +1046,9 @@ def parse_args(argv: Sequence[str] | None = None) -> ExperimentConfig:
     parser.add_argument("--device", default=None, help="cpu / cuda / mps，默认自动选择")
     args = parser.parse_args(argv)
 
-    out_dir = args.out_dir
-    if out_dir is None:
-        out_dir = SMOKE_OUT if args.smoke else DEFAULT_OUT
+    base_out = args.out_dir if args.out_dir is not None else (
+        SMOKE_OUT if args.smoke else DEFAULT_OUT)
+    out_dir = make_run_dir(Path(base_out))
     epochs = 3 if args.smoke else args.epochs
     return ExperimentConfig(
         data=args.data, out_dir=out_dir, test_size=args.test_size,
