@@ -306,6 +306,19 @@ def load_ea_dataset(data_path: Path, *, expected_features: int = EXPECTED_FEATUR
         if logger:
             logger.warning("剔除 %d 行无法确定 Formation 的样本", n_drop)
 
+    # 12_07 表存在产品覆盖缺失（GPP/FPAR/LAI 整段缺失及零散单期缺失）。
+    # 本版本口径固定为“显式整行剔除”，并把缺失最多的波段写入日志。
+    finite_row = np.isfinite(
+        data[feature_columns].to_numpy(dtype=np.float32)).all(axis=1)
+    if not finite_row.all():
+        per_band = data[feature_columns].isna().sum()
+        per_band = per_band[per_band > 0].sort_values(ascending=False).head(10)
+        n_bad = int((~finite_row).sum())
+        data = data.loc[finite_row].reset_index(drop=True)
+        if logger:
+            logger.warning("剔除 %d 行含 NaN/Inf 的样本（剩余 %d 行）", n_bad, len(data))
+            logger.warning("缺失最多的特征列: %s", per_band.to_dict())
+
     name_map = {int(k): str(v) for k, v in
                 data.drop_duplicates("num").set_index("num")["Alliance"].items()}
     sorted_nums = sorted(name_map)
