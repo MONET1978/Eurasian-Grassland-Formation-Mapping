@@ -64,7 +64,7 @@ Eurasia_code/
 │       ├── pipeline/run_full_pipeline.py  # 端到端编排：audit→train→evaluate→predict→render
 │       └── tools/plot_tf_vs_pytorch.py
 ├── agents/                          # 研究协作约定（AGENTS.md）与提示词示例
-├── doc/                             # 白皮书、参考论文与手稿材料
+├── doc/                             # 白皮书、参考论文与手稿（仅本地，不入库）
 ├── figures/                         # 模型架构图等成图素材
 ├── proceed/                         # 阶段性图件产出（数据分析 / 架构对比 / 横评）
 ├── traindata/                       # 数据与样点（.gitignore，仅本地）
@@ -233,6 +233,6 @@ EA352 样点、`--split stratified --na-policy median`，测试集 n = 3,478：
 
 **数据可用性**：本仓库不包含任何样点表、样点坐标或训练/推理栅格。`traindata/`、`results/`、`models*/` 与 `.env` 均由 `.gitignore` 排除，历史提交中也不存在样点数据文件。复现所需数据请联系作者按数据共享协议获取。
 
-本仓库暂未指定开源许可证；在正式公开数据与成果前请先补充 `LICENSE`。方法学细节、精度评价与制图结果以论文/白皮书为准（见 `doc/`），论文发表前请勿直接引用本仓库结果。
+本仓库暂未指定开源许可证；在正式公开数据与成果前请先补充 `LICENSE`。方法学细节、精度评价与制图结果以论文/白皮书为准（相关文档不入库，可向作者索取），论文发表前请勿直接引用本仓库结果。
 
 联系人：Brinley Hong（仓库维护者）。

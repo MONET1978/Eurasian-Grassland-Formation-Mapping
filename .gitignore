@@ -5,6 +5,7 @@
 /results/
 /Samples/
 /models*/
+/doc/
 
 # 模型与权重文件（防止散落在其他目录时被误提交）
 *.joblib
