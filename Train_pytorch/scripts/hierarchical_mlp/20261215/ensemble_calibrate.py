@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Sequence
@@ -37,6 +38,8 @@ def load_base():
     spec = importlib.util.spec_from_file_location("ea352_base", path)
     module = importlib.util.module_from_spec(spec)
     assert spec.loader is not None
+    # dataclass 在解析注解时会回查 sys.modules，必须先注册再执行模块
+    sys.modules["ea352_base"] = module
     spec.loader.exec_module(module)
     return module
 
@@ -144,7 +147,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     X_scaled = scaler.transform(X_filled).astype(np.float32)
     spec = base.build_hierarchy(dataset.mapping, dataset.alliance_names,
                                 dataset.formation_names)
-
+    # 保存推理工件：插补值 + 标准化器（与成员权重配套，保证可复现）
+    if na_values is not None:
+        np.save(out_dir / "na_values.npy", na_values)
+    base.joblib.dump(scaler, out_dir / "scaler.joblib")
     # ---- 逐种子训练 ----
     models_list, histories = [], {}
     for s in seeds:
@@ -153,6 +159,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         models = base.train_hierarchy(dataset, split, X_scaled, spec, member_cfg,
                                       device, logger)
         models_list.append(models)
+        # 保存成员权重，保证集成结果可复现、可部署
+        member_root = out_dir / "models" / f"seed_{s}"
+        base.save_classifier(models.formation_model, member_root / "formation_model.pt")
+        for f, child in models.child_models.items():
+            base.save_classifier(child, member_root / "children" / f"formation_{f:02d}.pt")
         histories[str(s)] = {k: {"epochs_run": v["epochs_run"],
                                  "best_epoch": v["best_epoch"],
                                  "best_monitor": v["best_monitor"]}
@@ -183,6 +194,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     add("formation_ensemble", f_test, f_pred)
     add("alliance_e2e_ensemble", a_test, a_pred)
     add("alliance_oracle_ensemble", a_test, a_oracle)
+
+    # 单成员指标：用于量化种子间方差（仅统计，不参与任何选择）
+    member_rows = []
+    for s, m in zip(seeds, models_list):
+        _, f_one, a_one, _ = route_ensemble([m], spec, X_test, device)
+        member_rows.append({"seed": s,
+                            "formation_OA": float((f_one == f_test).mean()),
+                            "alliance_e2e_OA": float((a_one == a_test).mean())})
+    member_df = pd.DataFrame(member_rows)
+    member_df.to_csv(out_dir / "member_metrics.csv", index=False, encoding="utf-8-sig")
+    logger.info("单成员 Formation OA = %.4f ± %.4f（n=%d 种子）",
+                member_df.formation_OA.mean(), member_df.formation_OA.std(ddof=1),
+                len(member_df))
 
     # ---- 先验校正：tau 仅在验证集上选择 ----
     train_prior = np.bincount(dataset.formation_y[train_idx], minlength=spec.num_formations)
@@ -243,6 +267,30 @@ def main(argv: Sequence[str] | None = None) -> int:
         **cfg.to_json(), "seeds": seeds, "split_info": split_info,
         "na_handling": na_info,
         "member_histories": histories,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # 推理工件描述：特征顺序、类别体系、标准化与插补参数、集成与校正配置
+    (out_dir / "metadata.json").write_text(json.dumps({
+        "task": "Eurasia grassland (EA352) Formation->Alliance hierarchical ensemble",
+        "feature_columns": dataset.feature_columns,
+        "num_features": dataset.num_features,
+        "alliance_names": dataset.alliance_names,
+        "formation_names": dataset.formation_names,
+        "num_to_formation": {str(k): v for k, v in dataset.num_to_formation.items()},
+        "children": {str(k): v for k, v in spec.children.items()},
+        "singletons": {str(k): v for k, v in spec.singletons.items()},
+        "scaler": {"mean": scaler.mean_.tolist(), "scale": scaler.scale_.tolist(),
+                   "n_features_in": int(scaler.n_features_in_)},
+        "na_handling": {"policy": cfg.na_policy,
+                        "values": None if na_values is None else na_values.tolist()},
+        "ensemble": {"seeds": seeds, "aggregation": "mean of member probabilities",
+                     "member_model_dir": "models/seed_<seed>"},
+        "prior_correction": {"tau": best_tau, "train_prior": train_prior.tolist()},
+        "class_mapping": [
+            {str(k): str(v) for k, v in row.items()}
+            for row in dataset.mapping.drop_duplicates("num").sort_values("num")
+            .to_dict(orient="records")
+        ],
     }, ensure_ascii=False, indent=2), encoding="utf-8")
 
     logger.info("===== 汇总 =====")
