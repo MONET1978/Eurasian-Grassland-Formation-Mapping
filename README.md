@@ -61,17 +61,19 @@ Eurasia_code/
 │       │   └── 20261215/MLP_4_hierarchy1215_EA352.py   # ★ 当前主训练脚本
 │       ├── dnn/                     # 单层 DNN（PyTorch / TensorFlow 对照）
 │       ├── transformer_rf_kd/       # Transformer、RF 与知识蒸馏基线
-│       ├── pipeline/run_full_pipeline.py  # 端到端编排：audit→train→evaluate→predict→render
-│       └── tools/plot_tf_vs_pytorch.py
+│       ├── pipeline/
+│       │   ├── run_full_pipeline.py # 端到端编排：audit→train→evaluate→predict→render
+│       │   └── fullpipeline/        # dnn / focal_loss / hierarchical / trainer 等模块
+│       ├── tools/plot_tf_vs_pytorch.py
+│       └── notebooks/               # 早期流程探索 notebook
 ├── agents/                          # 研究协作约定（AGENTS.md）与提示词示例
-├── doc/                             # 白皮书、参考论文与手稿（仅本地，不入库）
 ├── figures/                         # 模型架构图等成图素材
 ├── proceed/                         # 阶段性图件产出（数据分析 / 架构对比 / 横评）
-├── traindata/                       # 数据与样点（.gitignore，仅本地）
-├── results/                         # 训练产物（.gitignore，仅本地）
 ├── .env.example                     # 路径配置模板
 └── .gitignore
 ```
+
+**本地仅存、不入库**（均由 `.gitignore` 排除）：`traindata/`（样点与特征表）、`results/`（训练产物）、`doc/`（白皮书与手稿）、`models*/`、`.env`、`.trae/`。
 
 ---
 
