@@ -36,4 +36,5 @@ __pycache__/
 .DS_Store
 .ruff_cache/
 .screenshots/
+.trae/
 .trae-html-share-packages/
