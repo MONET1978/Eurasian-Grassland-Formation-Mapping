@@ -105,7 +105,10 @@ class ExperimentConfig:
     loss: str = "focal"                # focal | cce
     alpha: float = 0.25
     gamma: float = 2.0
-    use_class_weights: bool = True
+    class_weight_mode: str = "balanced"  # none | balanced | sqrt | capped
+    class_weight_cap: float = 3.0       # capped 模式下的权重上限
+    monitor: str = "loss"               # loss | oa（早停与学习率调度的监控指标）
+    drop_features: tuple[str, ...] = ()  # 需要剔除的特征列名
     na_policy: str = "drop"            # drop | median | zero
     seed: int = 42
     eval_batch_size: int = 16384
@@ -281,7 +284,7 @@ def load_dataset(
 
 
 def load_ea_dataset(data_path: Path, *, expected_features: int = EXPECTED_FEATURES,
-                    na_policy: str = "drop",
+                    na_policy: str = "drop", drop_features: Sequence[str] = (),
                     logger: logging.Logger | None = None) -> tuple[Dataset, dict]:
     """读取 EA352 样点表（标签内嵌，无独立映射表）。
 
@@ -299,6 +302,14 @@ def load_ea_dataset(data_path: Path, *, expected_features: int = EXPECTED_FEATUR
     feature_columns = [c for c in data.columns if c not in META_COLUMNS]
     if len(feature_columns) != expected_features:
         raise ValueError(f"特征列数异常：期望 {expected_features}，实际 {len(feature_columns)}")
+    if drop_features:
+        absent = [c for c in drop_features if c not in feature_columns]
+        if absent:
+            raise ValueError(f"待剔除特征不存在: {absent}")
+        feature_columns = [c for c in feature_columns if c not in set(drop_features)]
+        if logger:
+            logger.info("按配置剔除 %d 个特征 %s（剩余 %d 个）",
+                        len(drop_features), list(drop_features), len(feature_columns))
     if len(set(feature_columns)) != len(feature_columns):
         raise ValueError("特征列存在重名")
     non_numeric = [c for c in feature_columns if not pd.api.types.is_numeric_dtype(data[c])]
@@ -644,6 +655,22 @@ def compute_balanced_class_weights(y, num_classes: int) -> np.ndarray:
     return weights
 
 
+def compute_class_weights(y, num_classes: int, mode: str = "balanced",
+                          cap: float = 3.0) -> np.ndarray | None:
+    """按模式生成类别权重：none 不加权 / balanced 逆频率 / sqrt 逆频率开方 /
+    capped 逆频率上限截断（缓解大类被过度抑制，利于 Overall Accuracy）。"""
+    if mode == "none":
+        return None
+    weights = compute_balanced_class_weights(y, num_classes)
+    if mode == "balanced":
+        return weights
+    if mode == "sqrt":
+        return np.sqrt(weights).astype(np.float32)
+    if mode == "capped":
+        return np.clip(weights, 1.0, cap).astype(np.float32)
+    raise ValueError(f"未知 class_weight_mode: {mode}")
+
+
 def build_criterion(loss_type: str, class_weights, alpha: float, gamma: float,
                     device: torch.device):
     if loss_type == "focal":
@@ -708,13 +735,16 @@ def train_one(input_dim: int, num_classes: int, X_train: np.ndarray, y_train: np
     """训练单个模型；验证集用于学习率调度与 Early Stopping。"""
     set_seed(cfg.seed)
     model = AllianceDNN(input_dim, num_classes, cfg.hidden_units, cfg.dropout).to(device)
-    class_weights = (compute_balanced_class_weights(y_train, num_classes)
-                     if cfg.use_class_weights else None)
+    class_weights = compute_class_weights(y_train, num_classes,
+                                          cfg.class_weight_mode, cfg.class_weight_cap)
     criterion = build_criterion(cfg.loss, class_weights, cfg.alpha, cfg.gamma, device)
     optimizer = torch.optim.Adam(model.parameters(), lr=cfg.learning_rate,
                                  eps=cfg.adam_epsilon)
+    # monitor=oa 时以验证集精度为监控指标（越大越好），否则以验证损失为准
+    use_oa = cfg.monitor == "oa"
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode="min", factor=cfg.lr_factor, patience=cfg.lr_patience)
+        optimizer, mode="max" if use_oa else "min",
+        factor=cfg.lr_factor, patience=cfg.lr_patience)
     l2_params = model.l2_weight_parameters()
     rng = np.random.default_rng(cfg.seed)
 
@@ -723,7 +753,8 @@ def train_one(input_dim: int, num_classes: int, X_train: np.ndarray, y_train: np
         logger.warning("%s: 验证集为空，早停/调度退化为训练损失（请检查切分）", name)
 
     history = {"train_loss": [], "train_acc": [], "val_loss": [], "val_acc": []}
-    best_loss, best_state, best_epoch, patience_counter = float("inf"), None, 0, 0
+    best_score = -float("inf") if use_oa else float("inf")
+    best_state, best_epoch, patience_counter = None, 0, 0
     epochs_run = 0
 
     for epoch in range(cfg.epochs):
@@ -747,10 +778,10 @@ def train_one(input_dim: int, num_classes: int, X_train: np.ndarray, y_train: np
 
         if use_val:
             val_loss, val_acc = eval_loss_accuracy(model, X_val, y_val, criterion, device)
-            monitor = val_loss
+            monitor = val_acc if use_oa else val_loss
         else:
             val_loss, val_acc = float("nan"), float("nan")
-            monitor = train_loss
+            monitor = train_acc if use_oa else train_loss
 
         scheduler.step(monitor)
         history["train_loss"].append(train_loss)
@@ -759,8 +790,9 @@ def train_one(input_dim: int, num_classes: int, X_train: np.ndarray, y_train: np
         history["val_acc"].append(val_acc)
         epochs_run = epoch + 1
 
-        if monitor < best_loss - 1e-9:
-            best_loss = monitor
+        improved = (monitor > best_score + 1e-9) if use_oa else (monitor < best_score - 1e-9)
+        if improved:
+            best_score = monitor
             best_epoch = epochs_run
             best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
             patience_counter = 0
@@ -774,14 +806,16 @@ def train_one(input_dim: int, num_classes: int, X_train: np.ndarray, y_train: np
                         f"{val_acc:.4f}" if use_val else "NA",
                         optimizer.param_groups[0]["lr"])
         if patience_counter >= cfg.early_stopping_patience:
-            logger.info("  %s 早停于第 %d 轮（最佳监控损失 %.6f, 最佳轮次 %d）",
-                        name, epochs_run, best_loss, best_epoch)
+            logger.info("  %s 早停于第 %d 轮（最佳监控%s %.6f, 最佳轮次 %d）",
+                        name, epochs_run, "精度" if use_oa else "损失",
+                        best_score, best_epoch)
             break
 
     if best_state is not None:
         model.load_state_dict(best_state)
     history["best_epoch"] = best_epoch
-    history["best_monitor_loss"] = best_loss
+    history["best_monitor"] = best_score
+    history["monitor_metric"] = cfg.monitor
     history["epochs_run"] = epochs_run
     return model, history
 
@@ -1142,7 +1176,7 @@ def run(cfg: ExperimentConfig) -> dict:
     logger.info("config=%s", json.dumps(cfg.to_json(), ensure_ascii=False))
 
     dataset, na_info = load_ea_dataset(Path(cfg.data), na_policy=cfg.na_policy,
-                                       logger=logger)
+                                       drop_features=cfg.drop_features, logger=logger)
     logger.info("数据: %d 样本, %d 特征, %d Formation, %d Alliance",
                 len(dataset.X), dataset.num_features, dataset.num_formations,
                 dataset.num_alliances)
@@ -1282,6 +1316,9 @@ def run(cfg: ExperimentConfig) -> dict:
             "hidden_units": list(cfg.hidden_units),
             "dropout": cfg.dropout,
             "loss": cfg.loss,
+            "class_weight_mode": cfg.class_weight_mode,
+            "monitor": cfg.monitor,
+            "dropped_features": list(cfg.drop_features),
             "alpha": cfg.alpha,
             "gamma": cfg.gamma,
             "l2": cfg.l2,
@@ -1342,12 +1379,21 @@ def parse_args(argv: Sequence[str] | None = None) -> ExperimentConfig:
     parser.add_argument("--val-size", type=float, default=0.1)
     parser.add_argument("--model", choices=["hierarchy", "flat", "both"], default="hierarchy")
     parser.add_argument("--loss", choices=["focal", "cce"], default="focal")
+    parser.add_argument("--gamma", type=float, default=2.0)
+    parser.add_argument("--alpha", type=float, default=0.25)
+    parser.add_argument("--class-weights", choices=["none", "balanced", "sqrt", "capped"],
+                        default="balanced", help="类别权重模式；none/低强度更利于 OA")
+    parser.add_argument("--class-weight-cap", type=float, default=3.0)
+    parser.add_argument("--monitor", choices=["loss", "oa"], default="loss",
+                        help="早停与调度监控指标：loss 或 val OA")
     parser.add_argument("--epochs", type=int, default=500)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--l2", type=float, default=1e-3)
     parser.add_argument("--na-policy", choices=["drop", "median", "zero"], default="drop",
                         help="缺失值处理：drop 整行剔除 / median 训练集中位数插补 / zero 0 填充")
+    parser.add_argument("--drop-features", default="",
+                        help="逗号分隔的待剔除特征名，如 Aspect,某些冗余列")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--bootstrap", type=int, default=1000)
     parser.add_argument("--smoke", action="store_true",
@@ -1362,10 +1408,15 @@ def parse_args(argv: Sequence[str] | None = None) -> ExperimentConfig:
         else:
             out_dir = DEFAULT_OUT.with_name(f"{DEFAULT_OUT.name}_{args.na_policy}")
     epochs = 3 if args.smoke else args.epochs
+    drop_features = tuple(c.strip() for c in args.drop_features.split(",") if c.strip())
     return ExperimentConfig(
         data=args.data, mapping=args.mapping, out_dir=out_dir,
         split=args.split, block_deg=args.block_deg, test_size=args.test_size,
         val_size=args.val_size, model=args.model, loss=args.loss,
+        alpha=args.alpha, gamma=args.gamma,
+        class_weight_mode=args.class_weights,
+        class_weight_cap=args.class_weight_cap,
+        monitor=args.monitor, drop_features=drop_features,
         epochs=epochs, batch_size=args.batch_size, learning_rate=args.lr,
         l2=args.l2, na_policy=args.na_policy, seed=args.seed,
         bootstrap=args.bootstrap, smoke=args.smoke, device=args.device,
