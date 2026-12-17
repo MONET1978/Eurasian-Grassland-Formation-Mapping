@@ -1,29 +1,16 @@
-#------MLP_4_hierarchy1215_EA352.py------
-#------2026_12_15_Brinley_Hong------
-# 欧亚大陆草地 Formation→Alliance 层次化分类（PyTorch，EA352 样点 12_15 版）
-#
-# 研究任务：基于 EA352 样点（EA352_traindata_1215.csv），构建 Formation(7 类)
-#          → Alliance(243 类) 层次分类模型，为欧亚大陆 250 m 草地群系制图提供基础。
-#
-# 与 MLP_4_hierarchy1203_EA.py 的关系：
-#   - 模型核心设计完全一致：256-128-64-32、Dense→BN→ReLU→Dropout(0.3)、
-#     L2=1e-3（全部 Linear 权重）、Focal Loss(alpha=0.25, gamma=2.0) + balanced
-#     类别权重、Adam(1e-3, eps=1e-7)、ReduceLROnPlateau(0.5, patience=10)、
-#     Formation→Alliance 层次路由框架。
-#   - 仅适配数据层：
-#       1) 特征列自动排除 EA352 的 17 个标签/元数据列（含 system:index 与 .geo）；
-#       2) num=194（其他薹草）存在 Formation 标注冲突，按多数票统一并记录明细；
-#       3) 新增 --na-policy {drop,median,zero}，用于缺失值处理的对照试验；
-#          median 插补值仅在训练集上估计，避免数据泄漏。
-#
-# 数据输入（默认）：
-#   traindata/EA352_traindata_1215.csv
-#   369 列 = 17 个标签/元数据列 + 352 个数值特征；17428 样点。
-#
-# 输出目录（默认 results/20261215_hierarchy_ea352/）。指标均来自实际运行。
+"""Formation→Alliance 层次化 MLP 训练/评估共享核心。
+
+三个入口脚本（QTP1207 / EA349 / EACA）只在「数据常量 + 默认配置 + CLI」上不同，
+训练、路由、指标与产物逻辑全部收敛到本模块，避免重复维护。
+
+关键约定：
+- 特征 schema 是严格契约：入口脚本传入 meta_columns 与 expected_features；
+- 缺失插补值与 StandardScaler 只在训练集 fit，避免测试集信息泄漏；
+- 层次路由：Formation 父模型 → 按预测 Formation 选择对应 Alliance 子模型；
+- 早停监控支持 loss / oa / macro_f1 三种模式（QTP R4 使用 macro_f1）。
+"""
 from __future__ import annotations
 
-import argparse
 import json
 import logging
 import os
@@ -46,33 +33,27 @@ from sklearn.metrics import (
     confusion_matrix,
     f1_score,
     precision_recall_fscore_support,
+    roc_auc_score,
 )
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedKFold, train_test_split
 from sklearn.preprocessing import StandardScaler
 from sklearn.utils.class_weight import compute_class_weight
 from torch import nn
 
 # ==================== 全局常量 ====================
-BASE_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = BASE_DIR.parents[3]  # .../Eurasia_code
-DEFAULT_DATA = PROJECT_ROOT / "traindata" / "EA352_traindata_1215.csv"
-DEFAULT_MAPPING = None
-DEFAULT_OUT = PROJECT_ROOT / "results" / "20261215_hierarchy_ea352"
-
-# EA352 表中除特征外的 17 列：标签体系（Alliance/Formation/num 及其上下级编码）、
-# 样点标识与几何（system:index/Index/.geo）、区域与质控标记（Region/CoordFlag/
-# Included/LabelN）、样点聚合规模（NRows/PixelRows）。这些列均不参与建模，
-# 尤其 FormationCode/GroupCode/SubtypeCode 与标签同源，纳入特征会造成标签泄漏。
-META_COLUMNS = ["Index", "Alliance", "X", "Y", "num", "Formation",
-                "system:index", ".geo", "FormationCode", "Group", "GroupCode",
-                "SubFormation", "SubtypeCode", "Region", "CoordFlag", "Included",
-                "LabelN", "NRows", "PixelRows"]
-EXPECTED_FEATURES = 352
-# 以下两个常量仅用于保留的 load_dataset()（新疆数据）默认校验；
-# EA352 数据通过 load_ea_dataset() 自动识别 243 Alliance / 7 Formation。
-EXPECTED_ALLIANCES = 32
-EXPECTED_FORMATIONS = 9
 MIN_TRAIN_BATCH = 2
+
+
+def _find_project_root(start: Path) -> Path:
+    """向上查找同时包含 traindata/ 与 results/ 的项目根目录。"""
+    for candidate in (start, *start.parents):
+        if (candidate / "traindata").is_dir() and (candidate / "results").is_dir():
+            return candidate
+    raise FileNotFoundError(
+        f"无法从 {start} 向上定位项目根目录（需同时包含 traindata/ 与 results/）")
+
+
+PROJECT_ROOT = _find_project_root(Path(__file__).resolve().parent)
 
 # macOS 上 pip 版 torch 与 conda 版 sklearn 的 OpenMP 运行时共存时多线程易崩溃，
 # 默认限制为 1 线程；可用 XJ_TORCH_THREADS 覆盖。
@@ -82,15 +63,20 @@ torch.set_num_threads(int(os.environ.get("XJ_TORCH_THREADS", "1")))
 # ==================== 配置 ====================
 @dataclass
 class ExperimentConfig:
-    """一次完整实验的超参数与路径。"""
+    """一次完整实验的超参数与路径（入口脚本只覆盖与自身数据集相关的字段）。"""
 
-    data: Path = DEFAULT_DATA
-    mapping: Path | None = DEFAULT_MAPPING
-    out_dir: Path = DEFAULT_OUT
+    data: Path = Path()
+    out_dir: Path = Path()
+    # 数据契约（由入口脚本按数据集固定）
+    meta_columns: tuple[str, ...] = ()
+    expected_features: int = 0
+    task: str = ""
+    # 数据切分
     split: str = "stratified"          # stratified | spatial
     test_size: float = 0.2
     val_size: float = 0.1
-    block_deg: float = 0.5             # 空间分块边长（度），约 50 km
+    block_deg: float = 0.5
+    # 模型与优化
     model: str = "hierarchy"           # hierarchy | flat | both
     hidden_units: tuple[int, ...] = (256, 128, 64, 32)
     dropout: float = 0.3
@@ -102,26 +88,39 @@ class ExperimentConfig:
     lr_factor: float = 0.5
     lr_patience: int = 10
     early_stopping_patience: int = 30
+    # 损失、类别权重与监控指标
     loss: str = "focal"                # focal | cce
     alpha: float = 0.25
     gamma: float = 2.0
     class_weight_mode: str = "balanced"  # none | balanced | sqrt | capped
-    class_weight_cap: float = 3.0       # capped 模式下的权重上限
-    monitor: str = "loss"               # loss | oa（早停与学习率调度的监控指标）
-    drop_features: tuple[str, ...] = ()  # 需要剔除的特征列名
+    class_weight_cap: float = 3.0
+    monitor: str = "loss"              # loss | oa | macro_f1
+    # 特征与缺失值
+    drop_features: tuple[str, ...] = ()
     na_policy: str = "drop"            # drop | median | zero
+    # 运行
     seed: int = 42
     eval_batch_size: int = 16384
     bootstrap: int = 1000
     smoke: bool = False
     smoke_max_per_class: int = 12
     device: str | None = None
+    evaluate_val: bool = False         # True 时额外输出验证集指标（QTP R4）
+    # 稀有群系 one-vs-rest gate（默认关闭；仅 EACA 使用）
+    rare_gates: tuple[str, ...] = ()
+    gate_threshold: float | None = None
+    gate_fp_cap: float = 0.01
+    gate_folds: int = 5
+    gate_epochs: int = 120
 
     def to_json(self) -> dict:
         payload = asdict(self)
-        for key in ("data", "mapping", "out_dir"):
+        for key in ("data", "out_dir"):
             payload[key] = str(payload[key])
         payload["hidden_units"] = list(self.hidden_units)
+        payload["meta_columns"] = list(self.meta_columns)
+        payload["drop_features"] = list(self.drop_features)
+        payload["rare_gates"] = list(self.rare_gates)
         return payload
 
 
@@ -166,6 +165,19 @@ def get_device(prefer: str | None = None) -> torch.device:
     return torch.device("cpu")
 
 
+def make_run_dir(base: Path) -> Path:
+    """在 base 后追加运行时间戳；同一秒重名时追加序号，保证多次训练互不覆盖。"""
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    k = 0
+    while True:
+        name = f"{base}_{stamp}" if k == 0 else f"{base}_{stamp}_{k:02d}"
+        try:
+            Path(name).mkdir(parents=True)
+            return Path(name)
+        except FileExistsError:
+            k += 1
+
+
 # ==================== 数据加载与校验 ====================
 @dataclass
 class Dataset:
@@ -192,114 +204,24 @@ class Dataset:
         return len(self.formation_names)
 
 
-def load_dataset(
-    data_path: Path,
-    mapping_path: Path,
-    *,
-    expected_features: int = EXPECTED_FEATURES,
-    expected_alliances: int = EXPECTED_ALLIANCES,
-    expected_formations: int = EXPECTED_FORMATIONS,
-) -> Dataset:
-    """读取样点表与类别映射表，并做严格一致性校验。
-
-    关键修复：当原始 CSV 已经包含 Formation/num 时，不再直接 merge 产生
-    Formation_x/Formation_y、num_x/num_y 冲突列；而是以映射表为准生成规范标签列，
-    并与数据中已有标签逐行比对，不一致直接报错。
-    """
-    data = pd.read_csv(data_path, encoding="utf-8-sig")
-    mapping = pd.read_csv(mapping_path, encoding="utf-8-sig")
-    if "Alliance" not in data.columns:
-        raise ValueError(f"{data_path} 缺少 Alliance 列")
-    required_map = {"Alliance", "Formation", "num"}
-    if not required_map.issubset(mapping.columns):
-        raise ValueError(f"{mapping_path} 缺少列: {required_map - set(mapping.columns)}")
-
-    # 1) 特征列：只从“原始样点表”的列中取，排除所有标签/辅助字段
-    feature_columns = [c for c in data.columns if c not in META_COLUMNS]
-    if len(feature_columns) != expected_features:
-        raise ValueError(f"特征列数异常：期望 {expected_features}，实际 {len(feature_columns)}")
-    if len(set(feature_columns)) != len(feature_columns):
-        raise ValueError("特征列存在重名")
-    non_numeric = [c for c in feature_columns if not pd.api.types.is_numeric_dtype(data[c])]
-    if non_numeric:
-        raise ValueError(f"特征列存在非数值字段: {non_numeric[:5]}")
-
-    # 2) 规范标签：以映射表为唯一来源，避免同名列合并冲突
-    key = mapping[["Alliance", "Formation", "num"]].copy()
-    key["num"] = key["num"].astype(int)
-    if key["Alliance"].duplicated().any():
-        raise ValueError("映射表中 Alliance 存在重复项")
-    if key["num"].duplicated().any():
-        raise ValueError("映射表中 num 存在重复编码")
-    labels = data[["Alliance"]].merge(key, on="Alliance", how="left",
-                                      validate="many_to_one")
-    unmatched = labels.loc[labels["num"].isna(), "Alliance"].unique().tolist()
-    if unmatched:
-        raise ValueError(f"以下 Alliance 无法映射到 Formation/num: {unmatched}")
-
-    if "Formation" in data.columns:
-        bad = data["Formation"].astype(str).to_numpy() != labels["Formation"].astype(str).to_numpy()
-        if bad.any():
-            raise ValueError(f"原始 CSV 的 Formation 与映射表不一致（{int(bad.sum())} 行）")
-    if "num" in data.columns:
-        bad = data["num"].astype(int).to_numpy() != labels["num"].astype(int).to_numpy()
-        if bad.any():
-            raise ValueError(f"原始 CSV 的 num 与映射表不一致（{int(bad.sum())} 行）")
-
-    # 3) 特征矩阵
-    X = data[feature_columns].to_numpy(dtype=np.float32)
-    if not np.isfinite(X).all():
-        n_bad = int((~np.isfinite(X)).sum())
-        raise ValueError(f"特征矩阵存在 {n_bad} 个 NaN/Inf")
-    if np.isnan(X).any() or np.isinf(X).any():
-        raise ValueError("特征矩阵包含缺失值或无穷值")
-
-    # 4) 类别编码连续性校验
-    nums = np.sort(mapping["num"].unique())
-    if nums.size != expected_alliances or not np.array_equal(nums, np.arange(expected_alliances)):
-        raise ValueError(f"Alliance 编码不是完整的 0-{expected_alliances - 1}")
-    alliance_names = mapping.sort_values("num")["Alliance"].tolist()
-
-    formation_names = sorted(mapping["Formation"].unique().tolist())
-    if len(formation_names) != expected_formations:
-        raise ValueError(f"Formation 数量异常：期望 {expected_formations}，实际 {len(formation_names)}")
-    fid = {name: i for i, name in enumerate(formation_names)}
-    formation_y = labels["Formation"].map(fid).to_numpy(dtype=np.int64)
-    if not np.array_equal(np.sort(np.unique(formation_y)), np.arange(expected_formations)):
-        raise ValueError(f"Formation 编码不是完整的 0-{expected_formations - 1}")
-
-    alliance_y = labels["num"].to_numpy(dtype=np.int64)
-    num_to_formation = (mapping.drop_duplicates("num").set_index("num")["Formation"]
-                        .map(fid).to_dict())
-    num_to_formation = {int(k): int(v) for k, v in num_to_formation.items()}
-
-    keep_cols = [c for c in ["Index", "Alliance", "X", "Y"] if c in data.columns]
-    frame = data[keep_cols].copy()
-    frame["num"] = alliance_y
-    frame["Formation_id"] = formation_y
-    frame["Formation"] = labels["Formation"].to_numpy()
-
-    return Dataset(X, alliance_y, formation_y, feature_columns, alliance_names,
-                   formation_names, mapping, frame, num_to_formation)
-
-
-def load_ea_dataset(data_path: Path, *, expected_features: int = EXPECTED_FEATURES,
-                    na_policy: str = "drop", drop_features: Sequence[str] = (),
+def load_ea_dataset(data_path: Path, *, expected_features: int,
+                    meta_columns: Sequence[str], na_policy: str = "drop",
+                    drop_features: Sequence[str] = (),
                     logger: logging.Logger | None = None) -> tuple[Dataset, dict]:
-    """读取 EA352 样点表（标签内嵌，无独立映射表）。
+    """读取标签内嵌的样点表并做一致性校验与编码。
 
-    适配点：
-    - Alliance ``num`` 为 0-242 的密集编码，仍做一次重编码以保证 0..K-1 连续；
-    - ``num=194``（其他薹草 Carex spp. 高寒草原）在源表中同时标注为根茎草草地(55)
-      与丛生草草地(5)，属标注冲突；按多数票统一并在日志/审计中记录明细；
-    - 缺失值按 ``na_policy`` 处理：drop 直接整行剔除；median/zero 保留 NaN，
-      插补值在切分后仅用训练集统计量估计（见 apply_na_policy）。
+    统一处理两份欧亚样点表的已知问题：
+    - 同名 Alliance 出现多个 num（QTP 表）：统一为最小 num，并校验 Formation 一致；
+    - 同一 num 出现多个 Formation 标注（EA352 表 num=194）：按多数票统一并记录明细；
+    - 缺失值：drop 整行剔除；median/zero 保留 NaN，插补值在切分后仅用训练集估计。
     """
     data = pd.read_csv(data_path, encoding="utf-8-sig")
     if not {"Alliance", "Formation", "num"}.issubset(data.columns):
-        raise ValueError("欧亚样点表需包含 Alliance/Formation/num 列")
+        raise ValueError("样点表需包含 Alliance/Formation/num 列")
 
-    feature_columns = [c for c in data.columns if c not in META_COLUMNS]
+    # 1) 特征列：排除所有标签/元数据列，严格校验数量与数值类型
+    meta_set = set(meta_columns)
+    feature_columns = [c for c in data.columns if c not in meta_set]
     if len(feature_columns) != expected_features:
         raise ValueError(f"特征列数异常：期望 {expected_features}，实际 {len(feature_columns)}")
     if drop_features:
@@ -316,8 +238,23 @@ def load_ea_dataset(data_path: Path, *, expected_features: int = EXPECTED_FEATUR
     if non_numeric:
         raise ValueError(f"特征列存在非数值字段: {non_numeric[:5]}")
 
-    # 1) Formation 标注冲突按多数票统一（记录明细，不改动样本量）
-    conflicts = {}
+    # 2) 同名 Alliance 多 num 统一（QTP 表）：取最小 num，避免后续映射漏类
+    per_name_num = data.groupby("Alliance")["num"].nunique()
+    multi_num = per_name_num[per_name_num > 1]
+    if len(multi_num):
+        per_name_form = data.groupby("Alliance")["Formation"].nunique(dropna=True)
+        bad = per_name_form[per_name_form > 1]
+        if len(bad):
+            raise ValueError(f"同一 Alliance 对应多个 Formation: {bad.index[:5].tolist()}")
+        canon = data.groupby("Alliance")["num"].transform("min")
+        n_fix = int((canon != data["num"]).sum())
+        data["num"] = canon.astype(int)
+        if logger:
+            logger.warning("统一 %d 行的 Alliance 编码（同名多 num → 最小 num）：%s",
+                           n_fix, multi_num.head(10).to_dict())
+
+    # 3) 同 num 多 Formation 标注冲突：按多数票统一并记录明细
+    conflicts: dict = {}
     by_num = data.dropna(subset=["Formation"]).groupby("num")["Formation"]
     for num, names in by_num.agg(lambda s: sorted(s.unique())).items():
         if len(names) <= 1:
@@ -339,11 +276,17 @@ def load_ea_dataset(data_path: Path, *, expected_features: int = EXPECTED_FEATUR
                            num, conflicts[int(num)]["alliance"], counts.to_dict(),
                            major, n_fix)
 
+    # 4) num → Alliance / num → Formation 必须一对一，防止静默错标
+    per_num_name = data.groupby("num")["Alliance"].nunique()
+    dup_num = per_num_name[per_num_name > 1]
+    if len(dup_num):
+        raise ValueError(f"同一 num 对应多个 Alliance 名称: {dup_num.index[:5].tolist()}")
     pair = data.dropna(subset=["Formation"])[["num", "Formation"]].drop_duplicates()
     if pair["num"].duplicated().any():
         raise ValueError("同一 num 对应多个 Formation，标签体系不一致")
     num_to_form_name = {int(k): str(v) for k, v in pair.set_index("num")["Formation"].items()}
 
+    # 5) 用同 num 的已知 Formation 回填缺失；仍无法确定的样本剔除
     missing = data["Formation"].isna()
     if missing.any():
         data.loc[missing, "Formation"] = data.loc[missing, "num"].map(num_to_form_name)
@@ -353,7 +296,7 @@ def load_ea_dataset(data_path: Path, *, expected_features: int = EXPECTED_FEATUR
         if logger:
             logger.warning("剔除 %d 行无法确定 Formation 的样本", n_drop)
 
-    # 2) 缺失值：仅 drop 策略在此整行剔除；median/zero 保留 NaN 待切分后插补
+    # 6) 缺失值：仅 drop 策略在此整行剔除；median/zero 保留 NaN 待切分后插补
     na_info: dict = {"policy": na_policy}
     if na_policy == "drop":
         finite_row = np.isfinite(
@@ -376,6 +319,7 @@ def load_ea_dataset(data_path: Path, *, expected_features: int = EXPECTED_FEATUR
             logger.warning("保留含缺失样本：%d 行含 NaN（%d 个缺失单元），插补策略=%s",
                            na_rows, na_cells, na_policy)
 
+    # 7) 重编码：Alliance 按 num 排序为 0..K-1，Formation 按名称排序
     name_map = {int(k): str(v) for k, v in
                 data.drop_duplicates("num").set_index("num")["Alliance"].items()}
     sorted_nums = sorted(name_map)
@@ -418,9 +362,8 @@ def fit_na_values(X_train: np.ndarray, policy: str) -> np.ndarray | None:
     """在训练集上估计缺失插补值；返回 None 表示该策略不做插补。"""
     if policy == "drop":
         return None
-    n_features = X_train.shape[1]
     if policy == "zero":
-        return np.zeros(n_features, dtype=np.float32)
+        return np.zeros(X_train.shape[1], dtype=np.float32)
     values = np.nanmedian(X_train.astype(np.float64), axis=0)  # 逐列忽略 NaN
     values = np.where(np.isfinite(values), values, 0.0)        # 整列全缺失时退化为 0
     return values.astype(np.float32)
@@ -470,7 +413,7 @@ def subset_dataset(dataset: Dataset, indices: np.ndarray) -> Dataset:
 def spatial_block_split(frame: pd.DataFrame, alliance_y: np.ndarray,
                         formation_y: np.ndarray, cfg: ExperimentConfig,
                         logger: logging.Logger) -> np.ndarray | None:
-    """按经纬度网格整块划分 train/val/test，避免空间自相关泄漏。"""
+    """按经纬度网格整块划分 train/val/test。"""
     if "X" not in frame.columns or "Y" not in frame.columns:
         logger.warning("缺少 X/Y 坐标，无法执行空间分块，回退分层随机切分")
         return None
@@ -537,9 +480,8 @@ def make_split(alliance_y: np.ndarray, frame: pd.DataFrame, cfg: ExperimentConfi
         split = spatial_block_split(frame, alliance_y,
                                     frame["Formation_id"].to_numpy(), cfg, logger)
         if split is not None:
-            split = np.asarray(split, dtype=object)
             logger.info("空间分块切分完成")
-            return split
+            return np.asarray(split, dtype=object)
     rng = np.random.RandomState(cfg.seed)
     split = np.full(n, "train", dtype=object)
     # 按 Alliance 自适应分配：样本量 >=3 的类切出 test，>=4 的再切出 val；
@@ -577,9 +519,9 @@ def describe_split(split: np.ndarray, dataset: Dataset, logger: logging.Logger) 
     return info
 
 
-# ==================== 网络与损失（保持原设计） ====================
+# ==================== 网络与损失 ====================
 class AllianceDNN(nn.Module):
-    """与 baseline 完全一致的 4 隐层 MLP：Dense→BN→ReLU→Dropout。"""
+    """4 隐层 MLP：Dense→BN→ReLU→Dropout，输出层为线性分类头。"""
 
     def __init__(self, input_dim: int, num_classes: int,
                  hidden_units: Sequence[int] = (256, 128, 64, 32),
@@ -619,7 +561,7 @@ class AllianceDNN(nn.Module):
 
 
 class FocalLoss(nn.Module):
-    """多分类 Focal Loss（与 baseline 同形式）。输入为 softmax 概率。"""
+    """多分类 Focal Loss（输入为 softmax 概率）。"""
 
     def __init__(self, alpha: float = 0.25, gamma: float = 2.0, class_weights=None):
         super().__init__()
@@ -657,8 +599,7 @@ def compute_balanced_class_weights(y, num_classes: int) -> np.ndarray:
 
 def compute_class_weights(y, num_classes: int, mode: str = "balanced",
                           cap: float = 3.0) -> np.ndarray | None:
-    """按模式生成类别权重：none 不加权 / balanced 逆频率 / sqrt 逆频率开方 /
-    capped 逆频率上限截断（缓解大类被过度抑制，利于 Overall Accuracy）。"""
+    """按模式生成类别权重：none / balanced / sqrt / capped（上限截断）。"""
     if mode == "none":
         return None
     weights = compute_balanced_class_weights(y, num_classes)
@@ -700,21 +641,26 @@ def make_batches(n_samples: int, batch_size: int,
 
 
 @torch.no_grad()
-def eval_loss_accuracy(model: nn.Module, X: np.ndarray, y: np.ndarray,
-                       criterion, device: torch.device,
-                       batch_size: int = 4096) -> tuple[float, float]:
+def eval_loss_metrics(model: nn.Module, X: np.ndarray, y: np.ndarray,
+                      criterion, device: torch.device,
+                      batch_size: int = 4096) -> tuple[float, float, float]:
+    """返回 (加权损失, 准确率, macro-F1)；macro-F1 在验证集中出现的类上平均。"""
     if len(X) == 0:
-        return float("nan"), float("nan")
+        return float("nan"), float("nan"), float("nan")
     model.eval()
     total_loss, correct = 0.0, 0
+    y_pred = np.empty(len(X), dtype=np.int64)
     for start in range(0, len(X), batch_size):
         xb = torch.as_tensor(np.ascontiguousarray(X[start:start + batch_size]),
                              dtype=torch.float32, device=device)
         yb = torch.as_tensor(y[start:start + batch_size], dtype=torch.long, device=device)
         logits = model(xb)
         total_loss += criterion(logits, yb).item() * len(yb)
-        correct += int((logits.argmax(dim=-1) == yb).sum().item())
-    return total_loss / len(X), correct / len(X)
+        pred = logits.argmax(dim=-1)
+        y_pred[start:start + len(yb)] = pred.cpu().numpy()
+        correct += int((pred == yb).sum().item())
+    macro_f1 = float(f1_score(y, y_pred, average="macro", zero_division=0))
+    return total_loss / len(X), correct / len(X), macro_f1
 
 
 @torch.no_grad()
@@ -732,7 +678,13 @@ def predict_proba(model: nn.Module, X: np.ndarray, device: torch.device,
 def train_one(input_dim: int, num_classes: int, X_train: np.ndarray, y_train: np.ndarray,
               X_val: np.ndarray, y_val: np.ndarray, cfg: ExperimentConfig,
               device: torch.device, logger: logging.Logger, name: str) -> tuple[nn.Module, dict]:
-    """训练单个模型；验证集用于学习率调度与 Early Stopping。"""
+    """训练单个模型；按 cfg.monitor 选择早停与最优权重，验证集用于学习率调度。
+
+    monitor 语义：
+    - loss：越小越好，调度看 val_loss；
+    - oa：越大越好，调度看 val_acc；
+    - macro_f1：越大越好，调度仍看 val_loss（QTP R4 口径）。
+    """
     set_seed(cfg.seed)
     model = AllianceDNN(input_dim, num_classes, cfg.hidden_units, cfg.dropout).to(device)
     class_weights = compute_class_weights(y_train, num_classes,
@@ -740,10 +692,8 @@ def train_one(input_dim: int, num_classes: int, X_train: np.ndarray, y_train: np
     criterion = build_criterion(cfg.loss, class_weights, cfg.alpha, cfg.gamma, device)
     optimizer = torch.optim.Adam(model.parameters(), lr=cfg.learning_rate,
                                  eps=cfg.adam_epsilon)
-    # monitor=oa 时以验证集精度为监控指标（越大越好），否则以验证损失为准
-    use_oa = cfg.monitor == "oa"
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode="max" if use_oa else "min",
+        optimizer, mode="max" if cfg.monitor == "oa" else "min",
         factor=cfg.lr_factor, patience=cfg.lr_patience)
     l2_params = model.l2_weight_parameters()
     rng = np.random.default_rng(cfg.seed)
@@ -752,10 +702,13 @@ def train_one(input_dim: int, num_classes: int, X_train: np.ndarray, y_train: np
     if not use_val:
         logger.warning("%s: 验证集为空，早停/调度退化为训练损失（请检查切分）", name)
 
-    history = {"train_loss": [], "train_acc": [], "val_loss": [], "val_acc": []}
-    best_score = -float("inf") if use_oa else float("inf")
-    best_state, best_epoch, patience_counter = None, 0, 0
-    epochs_run = 0
+    history = {"train_loss": [], "train_acc": [], "val_loss": [], "val_acc": [],
+               "val_macro_f1": []}
+    # 监控指标方向：loss 越小越好；oa / macro_f1 越大越好；无验证集时退化为训练损失
+    use_max = use_val and cfg.monitor in ("oa", "macro_f1")
+    best_score = -float("inf") if use_max else float("inf")
+    tol = 1e-6 if (use_val and cfg.monitor == "macro_f1") else 1e-9
+    best_state, best_epoch, patience_counter, epochs_run = None, 0, 0, 0
 
     for epoch in range(cfg.epochs):
         model.train()
@@ -777,20 +730,28 @@ def train_one(input_dim: int, num_classes: int, X_train: np.ndarray, y_train: np
         train_acc = epoch_correct / len(X_train)
 
         if use_val:
-            val_loss, val_acc = eval_loss_accuracy(model, X_val, y_val, criterion, device)
-            monitor = val_acc if use_oa else val_loss
+            val_loss, val_acc, val_macro_f1 = eval_loss_metrics(
+                model, X_val, y_val, criterion, device)
+            if cfg.monitor == "loss":
+                monitor, sched_metric = val_loss, val_loss
+            elif cfg.monitor == "oa":
+                monitor, sched_metric = val_acc, val_acc
+            else:  # macro_f1：早停看 macro-F1，学习率调度仍按 val_loss
+                monitor, sched_metric = val_macro_f1, val_loss
         else:
-            val_loss, val_acc = float("nan"), float("nan")
-            monitor = train_acc if use_oa else train_loss
+            val_loss = val_acc = val_macro_f1 = float("nan")
+            monitor = train_acc if cfg.monitor == "oa" else train_loss
+            sched_metric = monitor
 
-        scheduler.step(monitor)
+        scheduler.step(sched_metric)
         history["train_loss"].append(train_loss)
         history["train_acc"].append(train_acc)
         history["val_loss"].append(val_loss)
         history["val_acc"].append(val_acc)
+        history["val_macro_f1"].append(val_macro_f1)
         epochs_run = epoch + 1
 
-        improved = (monitor > best_score + 1e-9) if use_oa else (monitor < best_score - 1e-9)
+        improved = (monitor > best_score + tol) if use_max else (monitor < best_score - 1e-9)
         if improved:
             best_score = monitor
             best_epoch = epochs_run
@@ -801,14 +762,15 @@ def train_one(input_dim: int, num_classes: int, X_train: np.ndarray, y_train: np
 
         if (epoch + 1) % 25 == 0 or epoch == 0:
             logger.info("  %s epoch %4d | train_loss=%.5f acc=%.4f | val_loss=%s "
-                        "acc=%s | lr=%.2e", name, epochs_run, train_loss, train_acc,
+                        "acc=%s f1=%s | monitor=%.4f | lr=%.2e", name, epochs_run,
+                        train_loss, train_acc,
                         f"{val_loss:.5f}" if use_val else "NA",
                         f"{val_acc:.4f}" if use_val else "NA",
-                        optimizer.param_groups[0]["lr"])
+                        f"{val_macro_f1:.4f}" if use_val else "NA",
+                        monitor, optimizer.param_groups[0]["lr"])
         if patience_counter >= cfg.early_stopping_patience:
-            logger.info("  %s 早停于第 %d 轮（最佳监控%s %.6f, 最佳轮次 %d）",
-                        name, epochs_run, "精度" if use_oa else "损失",
-                        best_score, best_epoch)
+            logger.info("  %s 早停于第 %d 轮（最佳 %s=%.6f, 最佳轮次 %d）",
+                        name, epochs_run, cfg.monitor, best_score, best_epoch)
             break
 
     if best_state is not None:
@@ -909,11 +871,10 @@ def train_hierarchy(dataset: Dataset, split: np.ndarray, X_all: np.ndarray,
     return models
 
 
-def route_hierarchy(models: HierarchyModels, spec: HierarchySpec, X: np.ndarray,
-                    device: torch.device) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """按预测 Formation 路由，返回 (formation_pred, alliance_pred, confidence)。"""
-    formation_prob = predict_proba(models.formation_model, X, device)
-    formation_pred = formation_prob.argmax(axis=1)
+def route_by_formation(models: HierarchyModels, spec: HierarchySpec, X: np.ndarray,
+                       formation_pred: np.ndarray, formation_prob: np.ndarray,
+                       device: torch.device) -> tuple[np.ndarray, np.ndarray]:
+    """给定 Formation 预测结果执行 Alliance 路由，返回 (alliance_pred, confidence)。"""
     alliance_pred = np.full(len(X), -1, dtype=np.int64)
     confidence = np.zeros(len(X), dtype=np.float32)
     for f in np.unique(formation_pred):
@@ -930,7 +891,17 @@ def route_hierarchy(models: HierarchyModels, spec: HierarchySpec, X: np.ndarray,
             confidence[mask] = formation_prob[mask, f] * child_prob[np.arange(len(local)), local]
     if (alliance_pred < 0).any():
         raise ValueError("存在未能路由的样本")
-    return formation_pred.astype(np.int64), alliance_pred, confidence
+    return alliance_pred, confidence
+
+
+def route_hierarchy(models: HierarchyModels, spec: HierarchySpec, X: np.ndarray,
+                    device: torch.device) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """按预测 Formation 路由，返回 (formation_pred, alliance_pred, confidence)。"""
+    formation_prob = predict_proba(models.formation_model, X, device)
+    formation_pred = formation_prob.argmax(axis=1).astype(np.int64)
+    alliance_pred, confidence = route_by_formation(models, spec, X, formation_pred,
+                                                   formation_prob, device)
+    return formation_pred, alliance_pred, confidence
 
 
 def route_oracle(models: HierarchyModels, spec: HierarchySpec, X: np.ndarray,
@@ -953,6 +924,241 @@ def route_oracle(models: HierarchyModels, spec: HierarchySpec, X: np.ndarray,
     if (alliance_pred < 0).any():
         raise ValueError("Oracle 路由存在未覆盖样本")
     return alliance_pred, confidence
+
+
+# ==================== 稀有群系 one-vs-rest gate ====================
+# 设计动机：父模型是全局 softmax，稀有 Formation 的梯度份额被大类压制，argmax 很少
+# 输出这些类；但其子模型在给定父标签时可用。因此在「父模型 argmax」与「子模型路由」
+# 之间插入二分类检测器：平衡采样训练，高置信时才覆盖父预测，未触发样本路径不变。
+# 阈值在训练集 cross-fitting 的 OOF 概率上选取，并约束非目标类误报率上限。
+GATE_HIDDEN_UNITS = (128, 64, 32)
+
+
+def balanced_gate_batches(y: np.ndarray, batch_size: int,
+                          rng: np.random.Generator) -> Iterator[np.ndarray]:
+    """生成正负各半的平衡 batch（每 epoch 步数与原训练一致，有放回补齐）。"""
+    pos = np.where(y == 1)[0]
+    neg = np.where(y == 0)[0]
+    if len(pos) == 0 or len(neg) == 0:
+        raise ValueError("gate 训练集缺少正类或负类样本")
+    n_batches = max(1, int(np.ceil(len(y) / batch_size)))
+    n_pos = max(1, batch_size // 2)
+    n_neg = max(1, batch_size - n_pos)
+    for _ in range(n_batches):
+        p = rng.choice(pos, n_pos, replace=len(pos) < n_pos)
+        n = rng.choice(neg, n_neg, replace=len(neg) < n_neg)
+        yield np.concatenate([p, n])
+
+
+def train_gate(input_dim: int, X_train: np.ndarray, y_train: np.ndarray,
+               X_val: np.ndarray, y_val: np.ndarray, cfg: ExperimentConfig,
+               device: torch.device, logger: logging.Logger, name: str,
+               epochs: int | None = None) -> tuple[nn.Module, dict]:
+    """训练单个 one-vs-rest gate；验证集 AUC 早停。"""
+    set_seed(cfg.seed)
+    model = AllianceDNN(input_dim, 2, GATE_HIDDEN_UNITS, cfg.dropout).to(device)
+    criterion = nn.CrossEntropyLoss()
+    optimizer = torch.optim.Adam(model.parameters(), lr=cfg.learning_rate,
+                                 eps=cfg.adam_epsilon)
+    l2_params = model.l2_weight_parameters()
+    rng = np.random.default_rng(cfg.seed)
+    epochs = int(epochs if epochs is not None else cfg.gate_epochs)
+    patience_limit = min(cfg.early_stopping_patience, 20)
+
+    history = {"train_loss": [], "val_auc": [], "best_epoch": 0, "epochs_run": 0}
+    best_score, best_state, patience_counter = -np.inf, None, 0
+    has_both = len(np.unique(y_val)) > 1
+
+    for epoch in range(epochs):
+        model.train()
+        epoch_loss = 0.0
+        for batch in balanced_gate_batches(y_train, cfg.batch_size, rng):
+            xb = torch.as_tensor(np.ascontiguousarray(X_train[batch]),
+                                 dtype=torch.float32, device=device)
+            yb = torch.as_tensor(y_train[batch], dtype=torch.long, device=device)
+            optimizer.zero_grad()
+            loss = criterion(model(xb), yb)
+            if cfg.l2 > 0 and l2_params:
+                loss = loss + cfg.l2 * sum(w.pow(2).sum() for w in l2_params)
+            loss.backward()
+            optimizer.step()
+            epoch_loss += loss.item() * len(batch)
+        history["train_loss"].append(epoch_loss / max(len(y_train), 1))
+
+        if has_both:
+            prob = predict_proba(model, X_val, device)[:, 1]
+            monitor = float(roc_auc_score(y_val, prob))
+        else:
+            monitor = float(-history["train_loss"][-1])
+        history["val_auc"].append(monitor)
+        history["epochs_run"] = epoch + 1
+
+        if monitor > best_score + 1e-9:
+            best_score, patience_counter = monitor, 0
+            history["best_epoch"] = epoch + 1
+            best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
+        else:
+            patience_counter += 1
+        if (epoch + 1) % 20 == 0:
+            logger.info("  %s epoch %3d | train_loss=%.5f | val_auc=%.4f",
+                        name, epoch + 1, history["train_loss"][-1], monitor)
+        if patience_counter >= patience_limit:
+            logger.info("  %s 早停于第 %d 轮（最佳 val_auc=%.4f）",
+                        name, epoch + 1, best_score)
+            break
+
+    if best_state is not None:
+        model.load_state_dict(best_state)
+    return model, history
+
+
+def gate_cross_fitted_prob(X_train: np.ndarray, y_bin: np.ndarray,
+                           cfg: ExperimentConfig, device: torch.device,
+                           logger: logging.Logger, name: str) -> np.ndarray:
+    """在训练集内部做 cross-fitting，返回与样本对齐的 OOF 正类概率。"""
+    folds = max(2, int(cfg.gate_folds))
+    counts = np.bincount(y_bin, minlength=2)
+    folds = int(min(folds, counts.min())) if counts.min() >= 2 else 2
+    skf = StratifiedKFold(n_splits=folds, shuffle=True, random_state=cfg.seed)
+    oof = np.zeros(len(y_bin), dtype=np.float32)
+    for k, (a, b) in enumerate(skf.split(X_train, y_bin)):
+        # 折内再切 10% 作早停验证，避免用被预测的样本来决定停止轮次
+        sub = y_bin[a]
+        if len(a) >= 20 and np.bincount(sub, minlength=2).min() >= 2:
+            a_fit, a_es = train_test_split(a, test_size=0.1, stratify=sub,
+                                           random_state=cfg.seed + k)
+        else:
+            logger.warning("%s-fold%d 样本过少，早停验证集退化为训练集", name, k + 1)
+            a_fit, a_es = a, a
+        model, _ = train_gate(X_train.shape[1], X_train[a_fit], y_bin[a_fit],
+                              X_train[a_es], y_bin[a_es], cfg, device, logger,
+                              f"{name}-fold{k + 1}")
+        oof[b] = predict_proba(model, X_train[b], device)[:, 1]
+    return oof
+
+
+def select_gate_threshold(pos_scores: np.ndarray, neg_scores: np.ndarray,
+                          fp_cap: float) -> dict:
+    """在 OOF 概率上选阈值：最大化 gate 自身 F1，并约束非目标类误报率 <= fp_cap。"""
+    n_pos, n_neg = int(len(pos_scores)), int(len(neg_scores))
+    if n_pos == 0 or n_neg == 0:
+        return {"threshold": 1.0, "precision": 0.0, "recall": 0.0, "f1": 0.0,
+                "fpr": 0.0, "n_fired": 0, "n_tp": 0, "n_fp": 0,
+                "note": "gate 训练集缺失正类或负类"}
+
+    srt = np.sort(neg_scores)[::-1]  # 负类得分降序，第 k 个即「允许 k 个负类被触发」
+    k_cap = int(np.floor(fp_cap * n_neg))
+    candidates = np.unique(np.concatenate([
+        np.arange(0, max(k_cap, 0) + 1),
+        (np.geomspace(1, n_neg, 40).astype(int) - 1),
+        [n_neg - 1],
+    ]).clip(0, n_neg - 1))
+    best = None
+    for k in candidates:
+        t = float(srt[k]) + 1e-6
+        tp = int(np.sum(pos_scores >= t))
+        fp = int(np.sum(neg_scores >= t))
+        fpr = fp / n_neg
+        prec = tp / max(tp + fp, 1)
+        rec = tp / n_pos
+        f1 = 2 * prec * rec / max(prec + rec, 1e-9)
+        if fpr > fp_cap:
+            continue
+        if best is None or f1 > best["f1"] + 1e-9:
+            best = {"threshold": round(t, 4), "precision": prec, "recall": rec,
+                    "f1": f1, "fpr": fpr, "n_fired": tp + fp,
+                    "n_tp": tp, "n_fp": fp}
+    if best is None:
+        # 全部候选都超限：退到最高分之上，保证不触发（对其他类零影响）
+        t = float(max(pos_scores.max(initial=0.0), neg_scores.max(initial=0.0))) + 1e-3
+        best = {"threshold": round(t, 4), "precision": 0.0, "recall": 0.0, "f1": 0.0,
+                "fpr": 0.0, "n_fired": 0, "n_tp": 0, "n_fp": 0,
+                "note": "无候选阈值满足误报率上限，gate 关闭（不触发）"}
+    best["fp_cap_allowed"] = k_cap
+    best["n_candidates"] = int(len(candidates))
+    return best
+
+
+def fit_rare_gates(dataset: Dataset, split: np.ndarray, X_scaled: np.ndarray,
+                   cfg: ExperimentConfig, device: torch.device,
+                   logger: logging.Logger) -> dict:
+    """为 cfg.rare_gates 指定的 Formation 各训练一个 gate，并选定阈值。"""
+    name_to_index = {n: i for i, n in enumerate(dataset.formation_names)}
+    tr = np.where(split == "train")[0]
+    va = np.where(split == "val")[0]
+    gates: dict = {"formations": [], "names": [], "thresholds": [], "models": {},
+                   "diagnostics": {}}
+
+    for name in cfg.rare_gates:
+        if name not in name_to_index:
+            raise ValueError(f"rare_gates 中的「{name}」不在 Formation 列表 {dataset.formation_names}")
+        f = name_to_index[name]
+        y_bin_tr = (dataset.formation_y[tr] == f).astype(np.int64)
+        y_bin_va = (dataset.formation_y[va] == f).astype(np.int64)
+        if y_bin_tr.sum() < 5:
+            raise ValueError(f"「{name}」训练集正样本仅 {int(y_bin_tr.sum())} 个，无法训练 gate")
+
+        logger.info("== gate: %s（训练正样本 %d / 负样本 %d）==",
+                    name, int(y_bin_tr.sum()), int(len(y_bin_tr) - y_bin_tr.sum()))
+        oof = gate_cross_fitted_prob(X_scaled[tr], y_bin_tr, cfg, device, logger, name)
+        oof_auc = (float(roc_auc_score(y_bin_tr, oof))
+                   if len(np.unique(y_bin_tr)) > 1 else float("nan"))
+        pos_scores, neg_scores = oof[y_bin_tr == 1], oof[y_bin_tr == 0]
+        if cfg.gate_threshold is None:
+            chosen = select_gate_threshold(pos_scores, neg_scores, cfg.gate_fp_cap)
+        else:
+            chosen = select_gate_threshold(pos_scores, neg_scores, 1.0)
+            chosen["threshold"] = float(cfg.gate_threshold)
+            chosen["note"] = "使用命令行指定阈值"
+        logger.info("  %s OOF AUC=%.4f | 阈值=%.4f | OOF 工作点 F1=%.3f (P=%.3f R=%.3f, "
+                    "误报率=%.4f, 触发 %d/%d)", name, oof_auc, chosen["threshold"],
+                    chosen["f1"], chosen["precision"], chosen["recall"],
+                    chosen["fpr"], chosen["n_fired"], len(tr))
+
+        model, hist = train_gate(dataset.num_features, X_scaled[tr], y_bin_tr,
+                                 X_scaled[va], y_bin_va, cfg, device, logger, name)
+        # 最终 gate 在验证集上的实际工作点（只用于报告 OOF 阈值是否可迁移）
+        val_point = None
+        if len(va) > 0:
+            val_prob = predict_proba(model, X_scaled[va], device)[:, 1]
+            hit = val_prob >= chosen["threshold"]
+            tp = int(np.sum(hit & (y_bin_va == 1)))
+            fp = int(np.sum(hit & (y_bin_va == 0)))
+            n_pos_va = int(y_bin_va.sum())
+            n_neg_va = int(len(y_bin_va) - n_pos_va)
+            val_point = {
+                "n_positive": n_pos_va, "n_negative": n_neg_va,
+                "recall": tp / max(n_pos_va, 1),
+                "precision": tp / max(tp + fp, 1),
+                "fpr": fp / max(n_neg_va, 1),
+                "n_fired": tp + fp,
+            }
+        gates["formations"].append(int(f))
+        gates["names"].append(name)
+        gates["thresholds"].append(float(chosen["threshold"]))
+        gates["models"][int(f)] = model
+        gates["diagnostics"][name] = {
+            "train_positive": int(y_bin_tr.sum()),
+            "train_negative": int(len(y_bin_tr) - y_bin_tr.sum()),
+            "oof_auc": oof_auc,
+            "selected_oof_point": chosen,
+            "val_point_at_selected_threshold": val_point,
+            "early_stop_best_epoch": hist["best_epoch"],
+            "early_stop_epochs_run": hist["epochs_run"],
+        }
+    return gates
+
+
+def apply_rare_gates(formation_pred: np.ndarray, gate_probs: np.ndarray,
+                     gates: dict) -> tuple[np.ndarray, np.ndarray]:
+    """用 gate 概率覆盖父模型预测，返回 (覆盖后预测, 是否被 gate 触发的布尔向量)。"""
+    pred = formation_pred.copy()
+    fired = np.zeros(len(pred), dtype=bool)
+    for k, f in enumerate(gates["formations"]):
+        mask = (gate_probs[:, k] >= gates["thresholds"][k]) & ~fired
+        pred[mask] = int(f)
+        fired |= mask
+    return pred, fired
 
 
 # ==================== 指标 ====================
@@ -1036,7 +1242,7 @@ def confusion_frame(y_true: np.ndarray, y_pred: np.ndarray, labels: Sequence[int
     return pd.DataFrame(matrix, index=tags, columns=tags)
 
 
-# ==================== 工件保存与独立加载 ====================
+# ==================== 工件保存与独立推理 ====================
 def save_classifier(model: nn.Module, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save({
@@ -1066,13 +1272,15 @@ class HierarchyPredictor:
     def __init__(self, models: HierarchyModels, spec: HierarchySpec,
                  scaler: StandardScaler, feature_columns: list[str],
                  device: torch.device,
-                 na_values: np.ndarray | None = None) -> None:
+                 na_values: np.ndarray | None = None,
+                 gates: dict | None = None) -> None:
         self.models = models
         self.spec = spec
         self.scaler = scaler
         self.feature_columns = feature_columns
         self.device = device
         self.na_values = na_values
+        self.gates = gates
 
     @classmethod
     def load(cls, model_dir: str | Path, device: torch.device | None = None):
@@ -1096,8 +1304,22 @@ class HierarchyPredictor:
         na_payload = meta.get("na_handling") or {}
         na_values = (np.asarray(na_payload["values"], dtype=np.float32)
                      if na_payload.get("values") is not None else None)
+        # 稀有群系 gate 若存在则一并加载，推理端与评估端使用同一套阈值
+        gate_meta = meta.get("rare_gates")
+        gates = None
+        if gate_meta:
+            gates = {
+                "formations": [int(f) for f in gate_meta["formations"]],
+                "names": list(gate_meta["names"]),
+                "thresholds": [float(t) for t in gate_meta["thresholds"]],
+                "models": {
+                    int(f): load_classifier(
+                        model_root / "gates" / f"gate_formation_{int(f):02d}.pt", device)
+                    for f in gate_meta["formations"]
+                },
+            }
         return cls(models, spec, scaler, list(meta["feature_columns"]), device,
-                   na_values)
+                   na_values, gates)
 
     @torch.no_grad()
     def predict(self, X: np.ndarray, batch_size: int = 16384
@@ -1110,7 +1332,20 @@ class HierarchyPredictor:
         confidence = np.empty(len(Xs), np.float32)
         for start in range(0, len(Xs), batch_size):
             chunk = Xs[start:start + batch_size]
-            f_pred, a_pred, conf = route_hierarchy(self.models, self.spec, chunk, self.device)
+            formation_prob = predict_proba(self.models.formation_model, chunk, self.device)
+            f_pred = formation_prob.argmax(axis=1).astype(np.int64)
+            if self.gates is not None:
+                gate_probs = np.column_stack([
+                    predict_proba(self.gates["models"][f], chunk, self.device)[:, 1]
+                    for f in self.gates["formations"]])
+                f_pred, fired = apply_rare_gates(f_pred, gate_probs, self.gates)
+                for k, f in enumerate(self.gates["formations"]):
+                    sel = fired & (f_pred == f)
+                    if sel.any():
+                        formation_prob[sel, :] = 0.0
+                        formation_prob[sel, f] = gate_probs[sel, k]
+            a_pred, conf = route_by_formation(self.models, self.spec, chunk, f_pred,
+                                              formation_prob, self.device)
             formation_pred[start:start + batch_size] = f_pred
             alliance_pred[start:start + batch_size] = a_pred
             confidence[start:start + batch_size] = conf
@@ -1150,8 +1385,8 @@ def evaluate_and_save(prefix: str, y_true: np.ndarray, y_pred: np.ndarray,
                       cfg: ExperimentConfig, reports: list[str],
                       logger: logging.Logger) -> dict:
     metrics = compute_metrics(y_true, y_pred, labels, cfg.bootstrap, cfg.seed)
-    table = per_class_table(y_true, y_pred, labels, names)
-    table.to_csv(out_dir / f"per_class_{prefix}.csv", index=False, encoding="utf-8-sig")
+    per_class_table(y_true, y_pred, labels, names).to_csv(
+        out_dir / f"per_class_{prefix}.csv", index=False, encoding="utf-8-sig")
     confusion_frame(y_true, y_pred, labels, names).to_csv(
         out_dir / f"confusion_{prefix}.csv", encoding="utf-8-sig")
     reports.append(f"\n=== {prefix} ===\n"
@@ -1166,6 +1401,17 @@ def evaluate_and_save(prefix: str, y_true: np.ndarray, y_pred: np.ndarray,
     return metrics
 
 
+def _test_frame(dataset: Dataset, test_idx: np.ndarray) -> dict:
+    """测试集样本标识列（Index/X/Y 缺失时降级为占位值）。"""
+    frame = dataset.frame
+    return {
+        "Index": frame["Index"].to_numpy()[test_idx]
+        if "Index" in frame.columns else np.arange(len(test_idx)),
+        "X": frame["X"].to_numpy()[test_idx] if "X" in frame.columns else np.nan,
+        "Y": frame["Y"].to_numpy()[test_idx] if "Y" in frame.columns else np.nan,
+    }
+
+
 def run(cfg: ExperimentConfig) -> dict:
     out_dir = Path(cfg.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1175,8 +1421,10 @@ def run(cfg: ExperimentConfig) -> dict:
                 torch.__version__, device, cfg.seed, torch.get_num_threads())
     logger.info("config=%s", json.dumps(cfg.to_json(), ensure_ascii=False))
 
-    dataset, na_info = load_ea_dataset(Path(cfg.data), na_policy=cfg.na_policy,
-                                       drop_features=cfg.drop_features, logger=logger)
+    dataset, na_info = load_ea_dataset(
+        Path(cfg.data), expected_features=cfg.expected_features,
+        meta_columns=cfg.meta_columns, na_policy=cfg.na_policy,
+        drop_features=cfg.drop_features, logger=logger)
     logger.info("数据: %d 样本, %d 特征, %d Formation, %d Alliance",
                 len(dataset.X), dataset.num_features, dataset.num_formations,
                 dataset.num_alliances)
@@ -1205,8 +1453,9 @@ def run(cfg: ExperimentConfig) -> dict:
                        encoding="utf-8-sig")
 
     train_idx = np.where(split == "train")[0]
+    val_idx = np.where(split == "val")[0]
     test_idx = np.where(split == "test")[0]
-    # 缺失值插补值只在训练集上估计，再作用于全体，避免测试集信息泄漏
+    # 缺失插补值与标准化只在训练集 fit，再作用于全体，避免测试集信息泄漏
     na_values = fit_na_values(dataset.X[train_idx], cfg.na_policy)
     X_filled = apply_na_values(dataset.X, na_values)
     if not np.isfinite(X_filled).all():
@@ -1227,6 +1476,7 @@ def run(cfg: ExperimentConfig) -> dict:
     kinds = ["flat", "hierarchy"] if cfg.model == "both" else [cfg.model]
     summary: dict[str, dict] = {}
     reports: list[str] = []
+    gates: dict | None = None
 
     for kind in kinds:
         logger.info("===== 训练 %s =====", kind)
@@ -1234,8 +1484,7 @@ def run(cfg: ExperimentConfig) -> dict:
             model, hist = train_one(
                 dataset.num_features, dataset.num_alliances,
                 X_scaled[train_idx], dataset.alliance_y[train_idx],
-                X_scaled[np.where(split == "val")[0]],
-                dataset.alliance_y[np.where(split == "val")[0]],
+                X_scaled[val_idx], dataset.alliance_y[val_idx],
                 cfg, device, logger, "flat-Alliance")
             save_classifier(model, out_dir / "models" / "flat" / "alliance_model.pt")
             proba = predict_proba(model, X_test, device)
@@ -1247,8 +1496,10 @@ def run(cfg: ExperimentConfig) -> dict:
             histories = {"flat": hist}
         else:
             models = train_hierarchy(dataset, split, X_scaled, spec, cfg, device, logger)
-            formation_pred, alliance_pred, confidence = route_hierarchy(
-                models, spec, X_test, device)
+            formation_prob_test = predict_proba(models.formation_model, X_test, device)
+            formation_pred = formation_prob_test.argmax(axis=1).astype(np.int64)
+            alliance_pred, confidence = route_by_formation(
+                models, spec, X_test, formation_pred, formation_prob_test, device)
             oracle_pred, oracle_conf = route_oracle(
                 models, spec, X_test, formation_test, device)
             save_classifier(models.formation_model,
@@ -1257,6 +1508,43 @@ def run(cfg: ExperimentConfig) -> dict:
                 save_classifier(child, out_dir / "models" / "hierarchy" / "children"
                                 / f"formation_{f:02d}.pt")
             histories = models.histories
+
+            # QTP R4：验证集指标（用于选型参考，不参与 test 调参）
+            if cfg.evaluate_val:
+                val_formation_pred, val_alliance_pred, _ = route_hierarchy(
+                    models, spec, X_scaled[val_idx], device)
+                formation_val = dataset.formation_y[val_idx]
+                alliance_val = dataset.alliance_y[val_idx]
+                n_boot = min(cfg.bootstrap, 200)
+                val_metrics = {
+                    "formation": compute_metrics(
+                        formation_val, val_formation_pred,
+                        list(range(spec.num_formations)), n_boot, cfg.seed),
+                    "alliance_e2e": compute_metrics(
+                        alliance_val, val_alliance_pred,
+                        list(range(spec.num_alliances)), n_boot, cfg.seed),
+                }
+                (out_dir / "metrics_val.json").write_text(
+                    json.dumps({"hierarchy": val_metrics}, ensure_ascii=False, indent=2),
+                    encoding="utf-8")
+                maj = int(np.bincount(formation_val).argmax())
+                cm_val = confusion_matrix(formation_val, val_formation_pred,
+                                          labels=list(range(spec.num_formations)))
+                maj_recall = cm_val[maj, maj] / max(int(cm_val[maj].sum()), 1)
+                logger.info("[VAL] Formation OA=%.4f MacroF1=%.4f | 多数类 %s recall=%.4f",
+                            val_metrics["formation"]["OA"],
+                            val_metrics["formation"]["MacroF1"],
+                            spec.formation_names[maj], maj_recall)
+                logger.info("[VAL] Alliance e2e OA=%.4f MacroF1=%.4f",
+                            val_metrics["alliance_e2e"]["OA"],
+                            val_metrics["alliance_e2e"]["MacroF1"])
+
+            # 稀有群系 gate：仅在显式指定 rare_gates 时训练
+            if cfg.rare_gates:
+                gates = fit_rare_gates(dataset, split, X_scaled, cfg, device, logger)
+                for f, gate in gates["models"].items():
+                    save_classifier(gate, out_dir / "models" / "hierarchy" / "gates"
+                                    / f"gate_formation_{f:02d}.pt")
 
         summary[kind] = {
             "formation": evaluate_and_save(
@@ -1274,11 +1562,77 @@ def run(cfg: ExperimentConfig) -> dict:
                 list(range(spec.num_alliances)), spec.alliance_names,
                 out_dir, cfg, reports, logger)
 
+        if kind == "hierarchy" and gates is not None:
+            gate_probs = np.column_stack([
+                predict_proba(gates["models"][f], X_test, device)[:, 1]
+                for f in gates["formations"]])
+            gated_formation_pred, fired = apply_rare_gates(
+                formation_pred, gate_probs, gates)
+            conf_prob = formation_prob_test.copy()
+            for k, f in enumerate(gates["formations"]):
+                sel = fired & (gated_formation_pred == f)
+                if sel.any():
+                    conf_prob[sel, :] = 0.0
+                    conf_prob[sel, f] = gate_probs[sel, k]
+            gated_alliance_pred, gated_conf = route_by_formation(
+                models, spec, X_test, gated_formation_pred, conf_prob, device)
+
+            summary[kind]["formation_gated"] = evaluate_and_save(
+                "hierarchy_formation_gated", formation_test, gated_formation_pred,
+                list(range(spec.num_formations)), spec.formation_names,
+                out_dir, cfg, reports, logger)
+            summary[kind]["alliance_e2e_gated"] = evaluate_and_save(
+                "hierarchy_alliance_e2e_gated", alliance_test, gated_alliance_pred,
+                list(range(spec.num_alliances)), spec.alliance_names,
+                out_dir, cfg, reports, logger)
+
+            base_pc = per_class_table(formation_test, formation_pred,
+                                      list(range(spec.num_formations)),
+                                      spec.formation_names)
+            gated_pc = per_class_table(formation_test, gated_formation_pred,
+                                       list(range(spec.num_formations)),
+                                       spec.formation_names)
+            delta = base_pc[["label", "name", "support"]].copy()
+            delta["f1_base"] = base_pc["f1"]
+            delta["f1_gated"] = gated_pc["f1"]
+            delta["recall_base"] = base_pc["recall"]
+            delta["recall_gated"] = gated_pc["recall"]
+            delta.to_csv(out_dir / "gate_per_class_delta.csv", index=False,
+                         encoding="utf-8-sig")
+            logger.info("gate 覆盖 %d 个测试样本；逐类 F1 变化见 gate_per_class_delta.csv",
+                        int(fired.sum()))
+
+            out_cols = {
+                **_test_frame(dataset, test_idx),
+                "formation_true": formation_test,
+                "formation_pred_base": formation_pred,
+                "formation_pred_gated": gated_formation_pred,
+                "gate_fired": fired.astype(int),
+                "alliance_true": alliance_test,
+                "alliance_pred_gated": gated_alliance_pred,
+                "confidence_gated": gated_conf,
+            }
+            for k, name in enumerate(gates["names"]):
+                out_cols[f"gate_prob::{name}"] = gate_probs[:, k]
+            pd.DataFrame(out_cols).to_csv(out_dir / "gate_probs_test.csv", index=False,
+                                          encoding="utf-8-sig")
+
+            (out_dir / "gate_report.json").write_text(json.dumps({
+                "formations": gates["names"],
+                "thresholds": gates["thresholds"],
+                "fp_cap": cfg.gate_fp_cap,
+                "diagnostics": gates["diagnostics"],
+                "test_n_fired": int(fired.sum()),
+                "test_fired_by_true_formation": {
+                    spec.formation_names[f]: int(np.sum(fired & (formation_test == f)))
+                    for f in range(spec.num_formations)},
+                "test_fired_from_other_formations": {
+                    spec.formation_names[f]: int(np.sum(fired & (formation_test != f)))
+                    for f in range(spec.num_formations)},
+            }, ensure_ascii=False, indent=2), encoding="utf-8")
+
         pd.DataFrame({
-            "Index": dataset.frame["Index"].to_numpy()[test_idx]
-            if "Index" in dataset.frame.columns else np.arange(len(test_idx)),
-            "X": dataset.frame["X"].to_numpy()[test_idx] if "X" in dataset.frame.columns else np.nan,
-            "Y": dataset.frame["Y"].to_numpy()[test_idx] if "Y" in dataset.frame.columns else np.nan,
+            **_test_frame(dataset, test_idx),
             "model": kind,
             "alliance_true": alliance_test,
             "alliance_pred": alliance_pred,
@@ -1302,7 +1656,7 @@ def run(cfg: ExperimentConfig) -> dict:
     (out_dir / "reports.txt").write_text("".join(reports), encoding="utf-8")
 
     metadata = {
-        "task": "Eurasia grassland (EA352) Formation->Alliance hierarchical classification",
+        "task": cfg.task,
         "feature_columns": dataset.feature_columns,
         "num_features": dataset.num_features,
         "alliance_names": dataset.alliance_names,
@@ -1310,6 +1664,12 @@ def run(cfg: ExperimentConfig) -> dict:
         "num_to_formation": {str(k): v for k, v in dataset.num_to_formation.items()},
         "children": {str(k): v for k, v in spec.children.items()},
         "singletons": {str(k): v for k, v in spec.singletons.items()},
+        "rare_gates": None if gates is None else {
+            "formations": list(gates["formations"]),
+            "names": list(gates["names"]),
+            "thresholds": list(gates["thresholds"]),
+            "diagnostics": gates["diagnostics"],
+        },
         "model": {
             "type": "AllianceDNN",
             "framework": "pytorch",
@@ -1366,65 +1726,8 @@ def run(cfg: ExperimentConfig) -> dict:
     return summary
 
 
-# ==================== CLI ====================
-def parse_args(argv: Sequence[str] | None = None) -> ExperimentConfig:
-    parser = argparse.ArgumentParser(
-        description="新疆草地 Formation→Alliance 层次分类（规范科研实验版）")
-    parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
-    parser.add_argument("--mapping", type=Path, default=DEFAULT_MAPPING)
-    parser.add_argument("--out-dir", type=Path, default=None)
-    parser.add_argument("--split", choices=["stratified", "spatial"], default="stratified")
-    parser.add_argument("--block-deg", type=float, default=0.5)
-    parser.add_argument("--test-size", type=float, default=0.2)
-    parser.add_argument("--val-size", type=float, default=0.1)
-    parser.add_argument("--model", choices=["hierarchy", "flat", "both"], default="hierarchy")
-    parser.add_argument("--loss", choices=["focal", "cce"], default="focal")
-    parser.add_argument("--gamma", type=float, default=2.0)
-    parser.add_argument("--alpha", type=float, default=0.25)
-    parser.add_argument("--class-weights", choices=["none", "balanced", "sqrt", "capped"],
-                        default="balanced", help="类别权重模式；none/低强度更利于 OA")
-    parser.add_argument("--class-weight-cap", type=float, default=3.0)
-    parser.add_argument("--monitor", choices=["loss", "oa"], default="loss",
-                        help="早停与调度监控指标：loss 或 val OA")
-    parser.add_argument("--epochs", type=int, default=500)
-    parser.add_argument("--batch-size", type=int, default=64)
-    parser.add_argument("--lr", type=float, default=1e-3)
-    parser.add_argument("--l2", type=float, default=1e-3)
-    parser.add_argument("--na-policy", choices=["drop", "median", "zero"], default="drop",
-                        help="缺失值处理：drop 整行剔除 / median 训练集中位数插补 / zero 0 填充")
-    parser.add_argument("--drop-features", default="",
-                        help="逗号分隔的待剔除特征名，如 Aspect,某些冗余列")
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--bootstrap", type=int, default=1000)
-    parser.add_argument("--smoke", action="store_true",
-                        help="冒烟测试：3 epoch + 每类最多 12 个样本")
-    parser.add_argument("--device", default=None, help="cpu / cuda / mps，默认自动选择")
-    args = parser.parse_args(argv)
-
-    out_dir = args.out_dir
-    if out_dir is None:
-        if args.smoke:
-            out_dir = PROJECT_ROOT / "results" / "20261215_hierarchy_ea352_smoke"
-        else:
-            out_dir = DEFAULT_OUT.with_name(f"{DEFAULT_OUT.name}_{args.na_policy}")
-    epochs = 3 if args.smoke else args.epochs
-    drop_features = tuple(c.strip() for c in args.drop_features.split(",") if c.strip())
-    return ExperimentConfig(
-        data=args.data, mapping=args.mapping, out_dir=out_dir,
-        split=args.split, block_deg=args.block_deg, test_size=args.test_size,
-        val_size=args.val_size, model=args.model, loss=args.loss,
-        alpha=args.alpha, gamma=args.gamma,
-        class_weight_mode=args.class_weights,
-        class_weight_cap=args.class_weight_cap,
-        monitor=args.monitor, drop_features=drop_features,
-        epochs=epochs, batch_size=args.batch_size, learning_rate=args.lr,
-        l2=args.l2, na_policy=args.na_policy, seed=args.seed,
-        bootstrap=args.bootstrap, smoke=args.smoke, device=args.device,
-    )
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    cfg = parse_args(argv)
+def main_entry(cfg: ExperimentConfig) -> int:
+    """入口脚本共用主函数：运行实验、记录耗时并打印汇总。"""
     start = time.time()
     try:
         summary = run(cfg)
@@ -1434,7 +1737,3 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.getLogger("MLP4Hierarchy").info("总耗时 %.1f s", time.time() - start)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

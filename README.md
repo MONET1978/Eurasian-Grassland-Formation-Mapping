@@ -32,7 +32,7 @@ GEE 多源特征提取 (250 m)
 评估 (OA / Macro-F1 / Kappa / Bootstrap CI / Oracle vs E2E)
         │
         ▼
-分块预测与制图（可选，见 pipeline）
+训练产物（scaler / 层次模型 / metadata）→ HierarchyPredictor 推理制图
 ```
 
 ---
@@ -53,27 +53,23 @@ Eurasia_code/
 │   ├── requirements.txt
 │   └── scripts/
 │       ├── hierarchical_mlp/        # ★ 层次化 MLP（按日期分版本）
-│       │   ├── 20261202/train_eval_standalone.py
-│       │   ├── 20261203/MLP_4_hierarchy1203_EA.py
+│       │   ├── hierarchy_core.py    # 共享核心：数据校验/切分/模型/训练/路由/指标/工件
 │       │   ├── 20261207/MLP_4_hierarchy_QTP1207.py
-│       │   ├── 20261208/formation_ablation.py
-│       │   ├── 20261209/region_embedding.py
-│       │   └── 20261215/MLP_4_hierarchy1215_EA352.py   # ★ 当前主训练脚本
-│       ├── dnn/                     # 单层 DNN（PyTorch / TensorFlow 对照）
-│       ├── transformer_rf_kd/       # Transformer、RF 与知识蒸馏基线
-│       ├── pipeline/
-│       │   ├── run_full_pipeline.py # 端到端编排：audit→train→evaluate→predict→render
-│       │   └── fullpipeline/        # dnn / focal_loss / hierarchical / trainer 等模块
-│       ├── tools/plot_tf_vs_pytorch.py
+│       │   │                        # 青藏高原 R4 固定口径（CE + macro-F1 早停）
+│       │   └── 20261215/
+│       │       ├── MLP_4_hierarchy1215_EA349.py   # ★ EA352 样点主训练脚本
+│       │       └── MLP_4_hierarchy1215_EACA.py    # EA_CA 1207 验证 + 稀有群系 gate
+│       ├── dnn/                     # 单层 DNN（PyTorch 对照）
 │       └── notebooks/               # 早期流程探索 notebook
 ├── agents/                          # 研究协作约定（AGENTS.md）与提示词示例
 ├── figures/                         # 模型架构图等成图素材
-├── proceed/                         # 阶段性图件产出（数据分析 / 架构对比 / 横评）
 ├── .env.example                     # 路径配置模板
 └── .gitignore
 ```
 
 **本地仅存、不入库**（均由 `.gitignore` 排除）：`traindata/`（样点与特征表）、`results/`（训练产物）、`doc/`（白皮书与手稿）、`models*/`、`.env`、`.trae/`。
+
+> 三个训练入口脚本只保留「数据常量 + 默认配置 + CLI」，共享逻辑统一放在 `hierarchy_core.py`，修改训练逻辑时只需改这一处。
 
 ---
 
@@ -143,10 +139,21 @@ set -a; source .env; set +a
 ### 6.2 训练与评估
 
 ```bash
-python Train_pytorch/scripts/hierarchical_mlp/20261215/MLP_4_hierarchy1215_EA352.py \
+# EA352 样点主训练脚本
+python Train_pytorch/scripts/hierarchical_mlp/20261215/MLP_4_hierarchy1215_EA349.py \
     --data traindata/EA352_traindata_1215.csv \
     --out-dir results/20261215_hierarchy_ea352 \
     --model hierarchy --loss focal --na-policy median --split stratified
+
+# EA_CA 1207 验证脚本（可选 --rare-gates 启用稀有群系 one-vs-rest gate）
+python Train_pytorch/scripts/hierarchical_mlp/20261215/MLP_4_hierarchy1215_EACA.py \
+    --data traindata/EA_CA_traindata1207.csv \
+    --out-dir results/20261215_hierarchy_eaca1207 \
+    --na-policy median
+
+# 青藏高原 R4 固定口径（每次运行自动追加时间戳）
+python Train_pytorch/scripts/hierarchical_mlp/20261207/MLP_4_hierarchy_QTP1207.py \
+    --data traindata/QTP_traindata1207.csv
 ```
 
 常用参数：
@@ -159,14 +166,9 @@ python Train_pytorch/scripts/hierarchical_mlp/20261215/MLP_4_hierarchy1215_EA352
 | `--smoke` | 冒烟测试：3 epoch + 每类最多 12 样本 |
 | `--bootstrap` | 指标置信区间重采样次数，默认 1000 |
 
-### 6.3 端到端流水线（可选）
+### 6.3 推理端加载（HierarchyPredictor）
 
-```bash
-python Train_pytorch/scripts/pipeline/run_full_pipeline.py --model hierarchy \
-    --raster path/to/Xinjiang_DNN_315_Features_Test01.tif
-```
-
-阶段：`audit → train → evaluate → preprocess → predict → render`；每阶段结果写入 `manifest.json`，支持断点续跑；特征数、类别数、映射完整性、波段顺序等硬性门禁不通过即中止。
+训练产物（`metadata.json`、`scaler.joblib`、`models/hierarchy/*.pt`）可由 `hierarchy_core.HierarchyPredictor.load(model_dir)` 独立加载，用于后续栅格分块推理；输入特征列顺序须与 `metadata.json` 中的 `feature_columns` 严格一致。
 
 ---
 
@@ -179,13 +181,13 @@ python Train_pytorch/scripts/pipeline/run_full_pipeline.py --model hierarchy \
 | 损失 | Focal Loss（α=0.25, γ=2.0）+ balanced 类别权重 |
 | 优化器 | Adam（lr=1e-3, eps=1e-7）+ ReduceLROnPlateau（×0.5, patience=10） |
 | 训练 | batch=64，max epochs=500，early stopping patience=30 |
-| 切分 | stratified 8:1:1，seed=42 |
+| 切分 | stratified 7:1:2（test 0.2 / val 0.1），seed=42 |
 | 归一化 | StandardScaler（**仅在训练集 fit**） |
-| 缺失值 | 默认 `median`，插补值仅在训练集估计，避免数据泄漏 |
+| 缺失值 | 默认 `drop`，可选 `median` / `zero`；插补值仅在训练集估计，避免数据泄漏 |
+
+> 上表为 EA349 / EACA 默认配置。QTP1207 为固定 R4 口径：CrossEntropyLoss（无类别权重）、以验证集 macro-F1 早停与选最优权重（学习率调度仍看 val_loss），其余结构相同。
 
 **评估口径**：不只报告 Overall Accuracy，同时给出 Macro-F1、Weighted-F1、Balanced Accuracy、Kappa，并附 Bootstrap（1000 次）置信区间；Alliance 同时报告 **E2E**（父模型预测结果直接路由）与 **Oracle**（给定真实 Formation）两种口径，用于分离"父模型误差"与"子模型误差"。
-
-![层次化 MLP 架构（PyTorch 实现）](proceed/架构对比/fig2_pytorch_architecture.png)
 
 ---
 
@@ -224,7 +226,6 @@ EA352 样点、`--split stratified --na-policy median`，测试集 n = 3,478：
 ## 10. 已知限制
 
 - **类别极不平衡**：Alliance 243 类中大量类别样本数 < 10（部分仅 2–5 个），per-class F1 方差极大，Macro-F1 置信区间宽；Formation 层的 沼泽（30 点）、灌草丛（204 点）同样偏少。
-- **随机分层切分高估精度**：同一区域内的邻近样点会同时进入训练集与测试集，需以空间分块（`--split spatial`）或留区交叉验证复核。
 - **基座时相错配**：植被指数（2022）与 GPP/SR（2023）不同年，气候变量跨度 2001–2021，可能引入年际噪声；增强轨道已统一到 2023 年，但未回填基座。
 - **未缩放 DN 直接入模**：当前训练表使用原始整型 DN，量纲差异靠标准化吸收；若改用物理量，需重训并同步更新推理端。
 - **制图端尚未完成全区分块推理与不确定性产品**（当前为样点级评估 + 单幅试验栅格）。
