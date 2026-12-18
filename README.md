@@ -52,13 +52,12 @@ Eurasia_code/
 ├── Train_pytorch/                   # 训练、评估与推理
 │   ├── requirements.txt
 │   └── scripts/
-│       ├── hierarchical_mlp/        # ★ 层次化 MLP（按日期分版本）
+│       ├── hierarchical_mlp/        # ★ 层次化 MLP
 │       │   ├── hierarchy_core.py    # 共享核心：数据校验/切分/模型/训练/路由/指标/工件
-│       │   ├── 20261207/MLP_4_hierarchy_QTP1207.py
-│       │   │                        # 青藏高原 R4 固定口径（CE + macro-F1 早停）
-│       │   └── 20261215/
-│       │       ├── MLP_4_hierarchy1215_EA349.py   # ★ EA352 样点主训练脚本
-│       │       └── MLP_4_hierarchy1215_EACA.py    # EA_CA 1207 验证 + 稀有群系 gate
+│       │   ├── EA/MLP_4_hierarchy_EA.py
+│       │   │                        # ★ 欧亚统一入口：自动识别生态特征列（任意样点表）
+│       │   └── QTP/MLP_4_hierarchy_QTP1207.py
+│       │                            # 青藏高原 R4 固定口径（CE + macro-F1 早停）
 │       ├── dnn/                     # 单层 DNN（PyTorch 对照）
 │       └── notebooks/               # 早期流程探索 notebook
 ├── agents/                          # 研究协作约定（AGENTS.md）与提示词示例
@@ -139,22 +138,23 @@ set -a; source .env; set +a
 ### 6.2 训练与评估
 
 ```bash
-# EA352 样点主训练脚本
-python Train_pytorch/scripts/hierarchical_mlp/20261215/MLP_4_hierarchy1215_EA349.py \
+# 欧亚统一入口：自动排除标签/坐标/属性列，其余数值列作为生态环境特征
+python Train_pytorch/scripts/hierarchical_mlp/EA/MLP_4_hierarchy_EA.py \
     --data traindata/EA352_traindata_1215.csv \
     --out-dir results/20261215_hierarchy_ea352 \
     --model hierarchy --loss focal --na-policy median --split stratified
 
-# EA_CA 1207 验证脚本（可选 --rare-gates 启用稀有群系 one-vs-rest gate）
-python Train_pytorch/scripts/hierarchical_mlp/20261215/MLP_4_hierarchy1215_EACA.py \
+# 换一份样点表无需改脚本：特征数自动识别（可选 --rare-gates 启用稀有群系 gate）
+python Train_pytorch/scripts/hierarchical_mlp/EA/MLP_4_hierarchy_EA.py \
     --data traindata/EA_CA_traindata1207.csv \
-    --out-dir results/20261215_hierarchy_eaca1207 \
     --na-policy median
 
 # 青藏高原 R4 固定口径（每次运行自动追加时间戳）
-python Train_pytorch/scripts/hierarchical_mlp/20261207/MLP_4_hierarchy_QTP1207.py \
+python Train_pytorch/scripts/hierarchical_mlp/QTP/MLP_4_hierarchy_QTP1207.py \
     --data traindata/QTP_traindata1207.csv
 ```
+
+> EA 统一入口默认输出目录按训练表文件名派生：`results/<表名>_hierarchy_<na_policy>`，可用 `--out-dir` 覆盖。
 
 常用参数：
 
@@ -185,7 +185,7 @@ python Train_pytorch/scripts/hierarchical_mlp/20261207/MLP_4_hierarchy_QTP1207.p
 | 归一化 | StandardScaler（**仅在训练集 fit**） |
 | 缺失值 | 默认 `drop`，可选 `median` / `zero`；插补值仅在训练集估计，避免数据泄漏 |
 
-> 上表为 EA349 / EACA 默认配置。QTP1207 为固定 R4 口径：CrossEntropyLoss（无类别权重）、以验证集 macro-F1 早停与选最优权重（学习率调度仍看 val_loss），其余结构相同。
+> 上表为欧亚统一入口 `MLP_4_hierarchy_EA.py` 的默认配置。QTP1207 为固定 R4 口径：CrossEntropyLoss（无类别权重）、以验证集 macro-F1 早停与选最优权重（学习率调度仍看 val_loss），其余结构相同。
 
 **评估口径**：不只报告 Overall Accuracy，同时给出 Macro-F1、Weighted-F1、Balanced Accuracy、Kappa，并附 Bootstrap（1000 次）置信区间；Alliance 同时报告 **E2E**（父模型预测结果直接路由）与 **Oracle**（给定真实 Formation）两种口径，用于分离"父模型误差"与"子模型误差"。
 

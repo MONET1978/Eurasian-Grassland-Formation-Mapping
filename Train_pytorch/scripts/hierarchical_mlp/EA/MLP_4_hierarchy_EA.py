@@ -1,12 +1,20 @@
-#------MLP_4_hierarchy1215_EACA.py------
-#------2026_12_15_Brinley_Hong------
-# 欧亚草地 Formation→Alliance 层次化分类（EA_CA 1207 数据验证版）
+#------MLP_4_hierarchy_EA.py------
+#------2026_12_17_Brinley_Hong------
+# 欧亚草地 Formation→Alliance 层次化分类（统一入口，适配任意样点特征表）
 #
-# 数据输入（默认）：traindata/EA_CA_traindata1207.csv
-#   321 列 = 6 个标签/坐标列 + 315 个数值特征；23,309 样点，403 Alliance，7 Formation。
-# 与 EA349 的关系：模型、损失、优化器、评估指标、缺失值与类别权重选项完全一致；
-#   仅更换数据常量（315 特征、6 元数据列），并额外支持稀有群系 one-vs-rest gate。
-# 输出目录（默认）：results/20261215_hierarchy_eaca1207_<na_policy>
+# 合并说明：
+#   - 原 MLP_4_hierarchy1215_EA349.py 与 MLP_4_hierarchy1215_EACA.py 合并为本脚本；
+#   - 模型、损失、优化器、评估指标、缺失策略、稀有群系 one-vs-rest gate 完全一致；
+#   - 不再硬编码特征数（352/315）：读取表头后自动排除标签/坐标/属性列，
+#     其余数值列全部作为生态环境特征；额外属性可用 --drop-features 再手动剔除。
+#
+# 自动排除的非特征列（NON_FEATURE_COLUMNS）：
+#   Index/Alliance/Formation/num、X/Y（及 lon/lat）、system:index/.geo、
+#   FormationCode/Group/GroupCode/SubFormation/SubtypeCode、
+#   Region/CoordFlag/Included/LabelN/NRows/PixelRows 等。
+#
+# 数据输入（默认）：traindata/EA352_traindata_1215.csv（可用 --data 指定任意同结构样点表）
+# 输出目录（默认）：results/<训练表文件名>_hierarchy_<na_policy>（smoke 时为 ..._smoke）
 from __future__ import annotations
 
 import argparse
@@ -22,17 +30,22 @@ from hierarchy_core import (  # noqa: E402
     main_entry,
 )
 
-DEFAULT_DATA = PROJECT_ROOT / "traindata" / "EA_CA_traindata1207.csv"
-DEFAULT_OUT = PROJECT_ROOT / "results" / "20261215_hierarchy_eaca1207"
-# 标签/坐标列；X/Y 仅用于空间分块切分与预测输出，不参与建模
-META_COLUMNS = ["Index", "Alliance", "X", "Y", "num", "Formation"]
-EXPECTED_FEATURES = 315
+DEFAULT_DATA = PROJECT_ROOT / "traindata" / "EA352_traindata_1215.csv"
+# 标签、坐标、编号与质量标记列：自动排除，不参与建模
+NON_FEATURE_COLUMNS = [
+    "Index", "Alliance", "Formation", "num",
+    "X", "Y", "x", "y", "lon", "lat", "longitude", "latitude",
+    "system:index", ".geo", "FormationCode", "Group", "GroupCode",
+    "SubFormation", "SubtypeCode", "Region", "CoordFlag", "Included",
+    "LabelN", "NRows", "PixelRows",
+]
 
 
 def parse_args(argv=None) -> ExperimentConfig:
     parser = argparse.ArgumentParser(
-        description="欧亚草地 Formation→Alliance 层次分类（EA_CA 1207 样点）")
-    parser.add_argument("--data", type=Path, default=DEFAULT_DATA)
+        description="欧亚草地 Formation→Alliance 层次分类（自动识别生态特征列）")
+    parser.add_argument("--data", type=Path, default=DEFAULT_DATA,
+                        help="样点特征表路径；特征列由表头自动识别")
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--split", choices=["stratified", "spatial"], default="stratified")
     parser.add_argument("--block-deg", type=float, default=0.5)
@@ -73,19 +86,20 @@ def parse_args(argv=None) -> ExperimentConfig:
                         help="单个 gate 的最大训练轮数")
     args = parser.parse_args(argv)
 
+    # 输出目录按训练表名自动派生，避免不同训练表互相覆盖
+    stem = Path(args.data).stem
     if args.out_dir is None:
-        out_dir = (PROJECT_ROOT / "results" / "20261215_hierarchy_eaca1207_smoke"
-                   if args.smoke
-                   else DEFAULT_OUT.with_name(f"{DEFAULT_OUT.name}_{args.na_policy}"))
+        suffix = "smoke" if args.smoke else args.na_policy
+        out_dir = PROJECT_ROOT / "results" / f"{stem}_hierarchy_{suffix}"
     else:
         out_dir = args.out_dir
     drop_features = tuple(c.strip() for c in args.drop_features.split(",") if c.strip())
     return ExperimentConfig(
         data=args.data,
         out_dir=out_dir,
-        meta_columns=tuple(META_COLUMNS),
-        expected_features=EXPECTED_FEATURES,
-        task="Eurasia grassland (EA_CA 1207) Formation->Alliance hierarchical classification",
+        meta_columns=tuple(NON_FEATURE_COLUMNS),
+        expected_features=None,  # 自动按表头识别生态特征列
+        task=f"Eurasia grassland ({stem}) Formation->Alliance hierarchical classification",
         split=args.split,
         block_deg=args.block_deg,
         test_size=args.test_size,

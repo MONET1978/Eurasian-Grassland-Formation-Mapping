@@ -4,7 +4,8 @@
 训练、路由、指标与产物逻辑全部收敛到本模块，避免重复维护。
 
 关键约定：
-- 特征 schema 是严格契约：入口脚本传入 meta_columns 与 expected_features；
+- 特征 schema 是严格契约：入口脚本可显式传入 meta_columns 与 expected_features，
+  也可设 expected_features=None 由表头自动推断生态特征列；
 - 缺失插补值与 StandardScaler 只在训练集 fit，避免测试集信息泄漏；
 - 层次路由：Formation 父模型 → 按预测 Formation 选择对应 Alliance 子模型；
 - 早停监控支持 loss / oa / macro_f1 三种模式（QTP R4 使用 macro_f1）。
@@ -67,9 +68,10 @@ class ExperimentConfig:
 
     data: Path = Path()
     out_dir: Path = Path()
-    # 数据契约（由入口脚本按数据集固定）
+    # 数据契约：meta_columns 为不参与建模的标签/坐标/属性列；
+    # expected_features=None 表示按表头自动推断特征列数量
     meta_columns: tuple[str, ...] = ()
-    expected_features: int = 0
+    expected_features: int | None = None
     task: str = ""
     # 数据切分
     split: str = "stratified"          # stratified | spatial
@@ -204,7 +206,7 @@ class Dataset:
         return len(self.formation_names)
 
 
-def load_ea_dataset(data_path: Path, *, expected_features: int,
+def load_ea_dataset(data_path: Path, *, expected_features: int | None = None,
                     meta_columns: Sequence[str], na_policy: str = "drop",
                     drop_features: Sequence[str] = (),
                     logger: logging.Logger | None = None) -> tuple[Dataset, dict]:
@@ -219,11 +221,14 @@ def load_ea_dataset(data_path: Path, *, expected_features: int,
     if not {"Alliance", "Formation", "num"}.issubset(data.columns):
         raise ValueError("样点表需包含 Alliance/Formation/num 列")
 
-    # 1) 特征列：排除所有标签/元数据列，严格校验数量与数值类型
+    # 1) 特征列：排除所有标签/坐标/属性列；expected_features 为 None 时自动推断
     meta_set = set(meta_columns)
     feature_columns = [c for c in data.columns if c not in meta_set]
-    if len(feature_columns) != expected_features:
+    if expected_features is not None and len(feature_columns) != expected_features:
         raise ValueError(f"特征列数异常：期望 {expected_features}，实际 {len(feature_columns)}")
+    if expected_features is None and logger:
+        logger.info("自动识别生态特征列 %d 个（已排除 %d 个标签/坐标/属性列）",
+                    len(feature_columns), len(data.columns) - len(feature_columns))
     if drop_features:
         absent = [c for c in drop_features if c not in feature_columns]
         if absent:
