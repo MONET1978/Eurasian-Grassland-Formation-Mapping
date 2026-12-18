@@ -1,0 +1,27 @@
+2026-12-17 23:25:49 | INFO | torch=2.15.0 | device=mps | seed=42 | threads=1
+2026-12-17 23:25:49 | INFO | config={"name": "smoke_v01", "data": "/Users/brinley_h/Desktop/HighLight/dnnGrassland/Eurasia_code/traindata/EA_CA_traindata_deleted1217.csv", "out_dir": "test1217/results/smoke_v01", "seed": 42, "seeds": [], "model_type": "hierarchy", "arch": "mlp", "hidden_units": [256, 128, 64, 32], "dropout": 0.3, "activation": "relu", "loss": "focal", "alpha": 0.25, "gamma": 2.0, "label_smoothing": 0.0, "class_weight_mode": "none", "class_weight_cap": 3.0, "monitor": "oa", "scheduler": "plateau", "sched_on_loss": false, "lr_factor": 0.5, "lr_patience": 10, "epochs": 3, "batch_size": 64, "lr": 0.001, "l2": 0.001, "optimizer": "adam", "early_stopping_patience": 30, "na_policy": "median", "derived_phenology": false, "parent_temperature": 1.0, "prior_taus": [0.0, 0.25, 0.5, 0.75], "bootstrap": 50, "smoke": true, "smoke_max_per_class": 12, "device": null, "save_models": false, "test_size": 0.2, "val_size": 0.1}
+2026-12-17 23:25:49 | INFO | 自动识别生态特征列 315 个（已排除 6 个标签/坐标/属性列）
+2026-12-17 23:25:49 | WARNING | 保留含缺失样本：4661 行含 NaN（174143 个缺失单元），插补策略=median
+2026-12-17 23:25:49 | INFO | [SMOKE] 子采样后: 3266 样本
+2026-12-17 23:25:49 | INFO | 数据: 3266 样本, 315 特征, 7 Formation, 275 Alliance
+2026-12-17 23:25:49 | INFO | train: 2441 样本, 7 Formation, 275 Alliance
+2026-12-17 23:25:49 | INFO | val: 275 样本, 7 Formation, 275 Alliance
+2026-12-17 23:25:49 | INFO | test: 550 样本, 7 Formation, 275 Alliance
+2026-12-17 23:25:49 | INFO | ===== seed 42 / 1 =====
+2026-12-17 23:25:49 | INFO |   训练 Formation 父模型（arch=mlp, loss=focal, weights=none, monitor=oa）
+2026-12-17 23:25:50 | INFO |   Formation epoch    1 | train_loss=0.96429 acc=0.2302 | val_loss=0.28474 acc=0.4036 f1=0.2383 bal=0.2644 | monitor=0.4036 | lr=1.00e-03
+2026-12-17 23:25:50 | INFO |   训练子模型 Formation[0] 丛生草草地（89 Alliance, 训练 788, 验证 89）
+2026-12-17 23:25:51 | INFO |   Formation[0]-丛生草草地 epoch    1 | train_loss=1.76110 acc=0.0114 | val_loss=1.08527 acc=0.0112 f1=0.0017 bal=0.0112 | monitor=0.0112 | lr=1.00e-03
+2026-12-17 23:25:51 | INFO |   训练子模型 Formation[1] 半灌木和草本荒漠（59 Alliance, 训练 525, 验证 59）
+2026-12-17 23:25:51 | INFO |   Formation[1]-半灌木和草本荒漠 epoch    1 | train_loss=1.67542 acc=0.0190 | val_loss=0.98634 acc=0.0169 f1=0.0012 bal=0.0169 | monitor=0.0169 | lr=1.00e-03
+2026-12-17 23:25:51 | INFO |   训练子模型 Formation[2] 半灌木草地（20 Alliance, 训练 177, 验证 20）
+2026-12-17 23:25:51 | INFO |   Formation[2]-半灌木草地 epoch    1 | train_loss=1.37675 acc=0.0452 | val_loss=0.68097 acc=0.0500 f1=0.0250 bal=0.0500 | monitor=0.0500 | lr=1.00e-03
+2026-12-17 23:25:51 | INFO |   训练子模型 Formation[3] 小半乔木和灌木荒漠（3 Alliance, 训练 27, 验证 3）
+2026-12-17 23:25:51 | INFO |   Formation[3]-小半乔木和灌木荒漠 epoch    1 | train_loss=0.86095 acc=0.2222 | val_loss=0.11751 acc=0.3333 f1=0.1667 bal=0.3333 | monitor=0.3333 | lr=1.00e-03
+2026-12-17 23:25:51 | INFO |   训练子模型 Formation[4] 杂类草草地（57 Alliance, 训练 509, 验证 57）
+2026-12-17 23:25:51 | INFO |   Formation[4]-杂类草草地 epoch    1 | train_loss=1.65332 acc=0.0295 | val_loss=0.96697 acc=0.0351 f1=0.0109 bal=0.0351 | monitor=0.0351 | lr=1.00e-03
+2026-12-17 23:25:51 | INFO |   训练子模型 Formation[5] 根茎草草地（42 Alliance, 训练 370, 验证 42）
+2026-12-17 23:25:51 | INFO |   Formation[5]-根茎草草地 epoch    1 | train_loss=1.56541 acc=0.0162 | val_loss=0.87390 acc=0.0714 f1=0.0176 bal=0.0714 | monitor=0.0714 | lr=1.00e-03
+2026-12-17 23:25:52 | INFO |   训练子模型 Formation[6] 灌草丛（5 Alliance, 训练 45, 验证 5）
+2026-12-17 23:25:52 | INFO |   Formation[6]-灌草丛 epoch    1 | train_loss=0.89912 acc=0.2667 | val_loss=0.25391 acc=0.2000 f1=0.1333 bal=0.2000 | monitor=0.2000 | lr=1.00e-03
+2026-12-17 23:25:52 | INFO | 输出目录: test1217/results/smoke_v01

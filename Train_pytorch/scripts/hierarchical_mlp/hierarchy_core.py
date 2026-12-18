@@ -18,7 +18,7 @@ import os
 import random
 import sys
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Iterator, Sequence
 
@@ -80,6 +80,8 @@ class ExperimentConfig:
     block_deg: float = 0.5
     # 模型与优化
     model: str = "hierarchy"           # hierarchy | flat | both
+    arch: str = "mlp"                  # mlp | resmlp（resmlp 为残差 MLP）
+    activation: str = "relu"           # relu | silu（resmlp 默认用 silu）
     hidden_units: tuple[int, ...] = (256, 128, 64, 32)
     dropout: float = 0.3
     l2: float = 0.001
@@ -97,6 +99,10 @@ class ExperimentConfig:
     class_weight_mode: str = "balanced"  # none | balanced | sqrt | capped
     class_weight_cap: float = 3.0
     monitor: str = "loss"              # loss | oa | macro_f1
+    # 层次路由与集成：routing=soft 时额外输出 Alliance 软路由指标；
+    # seeds 为空时只用 seed；多个种子时训练多个模型并平均概率。
+    routing: str = "hard"              # hard | soft
+    seeds: tuple[int, ...] = ()
     # 特征与缺失值
     drop_features: tuple[str, ...] = ()
     na_policy: str = "drop"            # drop | median | zero
@@ -123,6 +129,7 @@ class ExperimentConfig:
         payload["meta_columns"] = list(self.meta_columns)
         payload["drop_features"] = list(self.drop_features)
         payload["rare_gates"] = list(self.rare_gates)
+        payload["seeds"] = list(self.seeds)
         return payload
 
 
@@ -565,6 +572,92 @@ class AllianceDNN(nn.Module):
         return [m.weight for m in self.net if isinstance(m, nn.Linear)]
 
 
+def _make_activation(name: str) -> nn.Module:
+    name = name.lower()
+    if name == "relu":
+        return nn.ReLU()
+    if name == "silu":
+        return nn.SiLU()
+    if name == "gelu":
+        return nn.GELU()
+    if name == "elu":
+        return nn.ELU()
+    raise ValueError(f"未知激活函数: {name}")
+
+
+class ResidualBlock(nn.Module):
+    """LayerNorm + 激活 + 残差连接的 MLP 残差块。"""
+
+    def __init__(self, dim: int, dropout: float, activation: str = "silu") -> None:
+        super().__init__()
+        self.fc1 = nn.Linear(dim, dim)
+        self.ln1 = nn.LayerNorm(dim)
+        self.fc2 = nn.Linear(dim, dim)
+        self.ln2 = nn.LayerNorm(dim)
+        self.act = _make_activation(activation)
+        self.drop = nn.Dropout(dropout)
+        for linear in (self.fc1, self.fc2):
+            nn.init.xavier_uniform_(linear.weight)
+            nn.init.zeros_(linear.bias)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = self.act(self.ln1(self.fc1(x)))
+        h = self.drop(h)
+        h = self.ln2(self.fc2(h))
+        return self.act(x + h)
+
+
+class ResMLP(nn.Module):
+    """残差 MLP：输入投影 + N 个残差块 + 线性分类头。"""
+
+    def __init__(self, input_dim: int, num_classes: int,
+                 hidden_units: Sequence[int] = (256, 256, 256),
+                 dropout: float = 0.3, activation: str = "silu") -> None:
+        super().__init__()
+        self.input_dim = int(input_dim)
+        self.num_classes = int(num_classes)
+        self.hidden_units = tuple(int(u) for u in hidden_units)
+        self.dropout = float(dropout)
+        self.activation = activation
+        width = int(self.hidden_units[0])
+        self.inp = nn.Sequential(
+            nn.Linear(self.input_dim, width), nn.LayerNorm(width),
+            _make_activation(activation), nn.Dropout(self.dropout))
+        n_blocks = max(1, len(self.hidden_units))
+        self.blocks = nn.ModuleList(
+            [ResidualBlock(width, self.dropout, activation) for _ in range(n_blocks)])
+        self.out = nn.Linear(width, self.num_classes)
+        for m in (self.inp[0], self.out):
+            nn.init.xavier_uniform_(m.weight)
+            nn.init.zeros_(m.bias)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = self.inp(x)
+        for block in self.blocks:
+            h = block(h)
+        return self.out(h)
+
+    @torch.no_grad()
+    def predict_proba(self, x: torch.Tensor) -> torch.Tensor:
+        return torch.softmax(self.forward(x), dim=-1)
+
+    def l2_weight_parameters(self) -> list[nn.Parameter]:
+        return [m.weight for m in self.modules() if isinstance(m, nn.Linear)]
+
+
+def build_model(cfg: ExperimentConfig, input_dim: int, num_classes: int,
+                device: torch.device) -> nn.Module:
+    """按配置构建分类网络；默认 arch=mlp 与既有 AllianceDNN 完全一致。"""
+    if cfg.arch == "mlp":
+        model = AllianceDNN(input_dim, num_classes, tuple(cfg.hidden_units), cfg.dropout)
+    elif cfg.arch == "resmlp":
+        model = ResMLP(input_dim, num_classes, tuple(cfg.hidden_units),
+                       cfg.dropout, cfg.activation)
+    else:
+        raise ValueError(f"未知 arch: {cfg.arch}")
+    return model.to(device)
+
+
 class FocalLoss(nn.Module):
     """多分类 Focal Loss（输入为 softmax 概率）。"""
 
@@ -691,7 +784,7 @@ def train_one(input_dim: int, num_classes: int, X_train: np.ndarray, y_train: np
     - macro_f1：越大越好，调度仍看 val_loss（QTP R4 口径）。
     """
     set_seed(cfg.seed)
-    model = AllianceDNN(input_dim, num_classes, cfg.hidden_units, cfg.dropout).to(device)
+    model = build_model(cfg, input_dim, num_classes, device)
     class_weights = compute_class_weights(y_train, num_classes,
                                           cfg.class_weight_mode, cfg.class_weight_cap)
     criterion = build_criterion(cfg.loss, class_weights, cfg.alpha, cfg.gamma, device)
@@ -817,6 +910,13 @@ class HierarchyModels:
     histories: dict[str, dict] = field(default_factory=dict)
 
 
+@dataclass
+class HierarchyEnsemble:
+    """多种子层次模型集合；推理时对 Formation/Alliance 概率分别取平均。"""
+    members: list[HierarchyModels]
+    histories: dict[str, dict] = field(default_factory=dict)
+
+
 def build_hierarchy(mapping: pd.DataFrame, alliance_names: list[str],
                     formation_names: list[str]) -> HierarchySpec:
     name_to_index = {n: i for i, n in enumerate(formation_names)}
@@ -835,9 +935,9 @@ def build_hierarchy(mapping: pd.DataFrame, alliance_names: list[str],
     return HierarchySpec(list(formation_names), list(alliance_names), children, singletons)
 
 
-def train_hierarchy(dataset: Dataset, split: np.ndarray, X_all: np.ndarray,
-                    spec: HierarchySpec, cfg: ExperimentConfig,
-                    device: torch.device, logger: logging.Logger) -> HierarchyModels:
+def _train_hierarchy_seed(dataset: Dataset, split: np.ndarray, X_all: np.ndarray,
+                          spec: HierarchySpec, cfg: ExperimentConfig,
+                          device: torch.device, logger: logging.Logger) -> HierarchyModels:
     X = X_all
     tr = np.where(split == "train")[0]
     va = np.where(split == "val")[0]
@@ -876,7 +976,48 @@ def train_hierarchy(dataset: Dataset, split: np.ndarray, X_all: np.ndarray,
     return models
 
 
-def route_by_formation(models: HierarchyModels, spec: HierarchySpec, X: np.ndarray,
+def train_hierarchy(dataset: Dataset, split: np.ndarray, X_all: np.ndarray,
+                    spec: HierarchySpec, cfg: ExperimentConfig,
+                    device: torch.device, logger: logging.Logger
+                    ) -> HierarchyModels | HierarchyEnsemble:
+    seeds = tuple(cfg.seeds) if cfg.seeds else (cfg.seed,)
+    if len(seeds) == 1:
+        seed = int(seeds[0])
+        cfg_seed = cfg if seed == cfg.seed else replace(cfg, seed=seed)
+        return _train_hierarchy_seed(dataset, split, X_all, spec, cfg_seed, device, logger)
+
+    members: list[HierarchyModels] = []
+    histories: dict[str, dict] = {}
+    for i, seed in enumerate(seeds):
+        logger.info("===== 多种子集成：seed %d（%d/%d）=====", seed, i + 1, len(seeds))
+        cfg_seed = replace(cfg, seed=int(seed))
+        member = _train_hierarchy_seed(dataset, split, X_all, spec, cfg_seed,
+                                       device, logger)
+        members.append(member)
+        for key, hist in member.histories.items():
+            histories[f"seed_{i}:{key}"] = hist
+    return HierarchyEnsemble(members, histories)
+
+
+def _ensemble_members(models: HierarchyModels | HierarchyEnsemble) -> list[HierarchyModels]:
+    return models.members if isinstance(models, HierarchyEnsemble) else [models]
+
+
+def formation_probability(models: HierarchyModels | HierarchyEnsemble,
+                          X: np.ndarray, device: torch.device) -> np.ndarray:
+    probs = [predict_proba(m.formation_model, X, device) for m in _ensemble_members(models)]
+    return np.mean(probs, axis=0).astype(np.float32)
+
+
+def child_probability(models: HierarchyModels | HierarchyEnsemble,
+                      spec: HierarchySpec, f: int, X: np.ndarray,
+                      device: torch.device) -> np.ndarray:
+    probs = [predict_proba(m.child_models[f], X, device) for m in _ensemble_members(models)]
+    return np.mean(probs, axis=0).astype(np.float32)
+
+
+def route_by_formation(models: HierarchyModels | HierarchyEnsemble,
+                       spec: HierarchySpec, X: np.ndarray,
                        formation_pred: np.ndarray, formation_prob: np.ndarray,
                        device: torch.device) -> tuple[np.ndarray, np.ndarray]:
     """给定 Formation 预测结果执行 Alliance 路由，返回 (alliance_pred, confidence)。"""
@@ -889,8 +1030,7 @@ def route_by_formation(models: HierarchyModels, spec: HierarchySpec, X: np.ndarr
             alliance_pred[mask] = spec.singletons[f]
             confidence[mask] = formation_prob[mask, f]
         else:
-            child = models.child_models[f]
-            child_prob = predict_proba(child, X[mask], device)
+            child_prob = child_probability(models, spec, f, X[mask], device)
             local = child_prob.argmax(axis=1)
             alliance_pred[mask] = np.asarray(spec.children[f])[local]
             confidence[mask] = formation_prob[mask, f] * child_prob[np.arange(len(local)), local]
@@ -899,18 +1039,53 @@ def route_by_formation(models: HierarchyModels, spec: HierarchySpec, X: np.ndarr
     return alliance_pred, confidence
 
 
-def route_hierarchy(models: HierarchyModels, spec: HierarchySpec, X: np.ndarray,
-                    device: torch.device) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def route_hierarchy(models: HierarchyModels | HierarchyEnsemble, spec: HierarchySpec,
+                    X: np.ndarray, device: torch.device
+                    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """按预测 Formation 路由，返回 (formation_pred, alliance_pred, confidence)。"""
-    formation_prob = predict_proba(models.formation_model, X, device)
+    formation_prob = formation_probability(models, X, device)
     formation_pred = formation_prob.argmax(axis=1).astype(np.int64)
     alliance_pred, confidence = route_by_formation(models, spec, X, formation_pred,
                                                    formation_prob, device)
     return formation_pred, alliance_pred, confidence
 
 
-def route_oracle(models: HierarchyModels, spec: HierarchySpec, X: np.ndarray,
-                 formation_true: np.ndarray, device: torch.device) -> tuple[np.ndarray, np.ndarray]:
+def soft_scores(models: HierarchyModels | HierarchyEnsemble, spec: HierarchySpec,
+                X: np.ndarray, device: torch.device,
+                formation_prob: np.ndarray | None = None) -> np.ndarray:
+    """层次软路由概率：P(Alliance=a)=Σ_f P(Formation=f)·P(Alliance=a|f)。"""
+    p = (formation_probability(models, X, device)
+         if formation_prob is None else np.asarray(formation_prob, dtype=np.float64))
+    scores = np.zeros((len(p), spec.num_alliances), dtype=np.float64)
+    for f in range(spec.num_formations):
+        if f in spec.singletons:
+            scores[:, spec.singletons[f]] += p[:, f]
+        else:
+            cols = np.asarray(spec.children[f])
+            cp = child_probability(models, spec, f, X, device)
+            scores[:, cols] += p[:, f][:, None] * cp.astype(np.float64)
+    return scores
+
+
+def route_soft(models: HierarchyModels | HierarchyEnsemble, spec: HierarchySpec,
+               X: np.ndarray, device: torch.device,
+               formation_prob: np.ndarray | None = None
+               ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """软路由：返回 (formation_pred, alliance_pred, confidence)。"""
+    if formation_prob is None:
+        formation_prob = formation_probability(models, X, device)
+    formation_pred = formation_prob.argmax(axis=1).astype(np.int64)
+    scores = soft_scores(models, spec, X, device, formation_prob=formation_prob)
+    alliance_pred = scores.argmax(axis=1).astype(np.int64)
+    denom = scores.sum(axis=1, keepdims=True)
+    confidence = (scores.max(axis=1, keepdims=True)
+                  / np.clip(denom, 1e-12, None)).ravel().astype(np.float32)
+    return formation_pred, alliance_pred, confidence
+
+
+def route_oracle(models: HierarchyModels | HierarchyEnsemble, spec: HierarchySpec,
+                 X: np.ndarray, formation_true: np.ndarray,
+                 device: torch.device) -> tuple[np.ndarray, np.ndarray]:
     """已知真实 Formation 时的 Alliance 上界评估（Oracle 路由）。"""
     alliance_pred = np.full(len(X), -1, dtype=np.int64)
     confidence = np.zeros(len(X), dtype=np.float32)
@@ -921,8 +1096,7 @@ def route_oracle(models: HierarchyModels, spec: HierarchySpec, X: np.ndarray,
             alliance_pred[mask] = spec.singletons[f]
             confidence[mask] = 1.0
         else:
-            child = models.child_models[f]
-            prob = predict_proba(child, X[mask], device)
+            prob = child_probability(models, spec, f, X[mask], device)
             local = prob.argmax(axis=1)
             alliance_pred[mask] = np.asarray(spec.children[f])[local]
             confidence[mask] = prob[np.arange(len(local)), local]
@@ -1250,6 +1424,7 @@ def confusion_frame(y_true: np.ndarray, y_pred: np.ndarray, labels: Sequence[int
 # ==================== 工件保存与独立推理 ====================
 def save_classifier(model: nn.Module, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    arch = "resmlp" if isinstance(model, ResMLP) else "mlp"
     torch.save({
         "state_dict": {k: v.detach().cpu() for k, v in model.state_dict().items()},
         "model_config": {
@@ -1257,15 +1432,24 @@ def save_classifier(model: nn.Module, path: Path) -> None:
             "num_classes": model.num_classes,
             "hidden_units": list(model.hidden_units),
             "dropout": model.dropout,
+            "arch": arch,
+            "activation": getattr(model, "activation", "relu"),
         },
     }, path)
 
 
-def load_classifier(path: Path, device: torch.device) -> AllianceDNN:
+def load_classifier(path: Path, device: torch.device) -> nn.Module:
     payload = torch.load(path, map_location="cpu", weights_only=False)
     conf = payload["model_config"]
-    model = AllianceDNN(int(conf["input_dim"]), int(conf["num_classes"]),
-                        tuple(conf["hidden_units"]), float(conf["dropout"]))
+    arch = conf.get("arch", "mlp")
+    if arch == "resmlp":
+        model: nn.Module = ResMLP(
+            int(conf["input_dim"]), int(conf["num_classes"]),
+            tuple(conf["hidden_units"]), float(conf["dropout"]),
+            str(conf.get("activation", "silu")))
+    else:
+        model = AllianceDNN(int(conf["input_dim"]), int(conf["num_classes"]),
+                            tuple(conf["hidden_units"]), float(conf["dropout"]))
     model.load_state_dict(payload["state_dict"])
     model.to(device).eval()
     return model
@@ -1274,11 +1458,12 @@ def load_classifier(path: Path, device: torch.device) -> AllianceDNN:
 class HierarchyPredictor:
     """独立加载训练工件，用于后续栅格推理（输入须与 metadata 特征顺序一致）。"""
 
-    def __init__(self, models: HierarchyModels, spec: HierarchySpec,
+    def __init__(self, models: HierarchyModels | HierarchyEnsemble, spec: HierarchySpec,
                  scaler: StandardScaler, feature_columns: list[str],
                  device: torch.device,
                  na_values: np.ndarray | None = None,
-                 gates: dict | None = None) -> None:
+                 gates: dict | None = None,
+                 routing: str = "hard") -> None:
         self.models = models
         self.spec = spec
         self.scaler = scaler
@@ -1286,6 +1471,7 @@ class HierarchyPredictor:
         self.device = device
         self.na_values = na_values
         self.gates = gates
+        self.routing = routing
 
     @classmethod
     def load(cls, model_dir: str | Path, device: torch.device | None = None):
@@ -1300,12 +1486,28 @@ class HierarchyPredictor:
         )
         scaler = joblib.load(model_dir / "scaler.joblib")
         model_root = model_dir / "models" / "hierarchy"
-        formation = load_classifier(model_root / "formation_model.pt", device)
-        children = {
-            f: load_classifier(model_root / "children" / f"formation_{f:02d}.pt", device)
-            for f in spec.children
-        }
-        models = HierarchyModels(formation, children)
+        seed_dirs = sorted([p for p in model_root.glob("seed_*")
+                            if (p / "formation_model.pt").exists()])
+        if seed_dirs:
+            members = []
+            for seed_dir in seed_dirs:
+                formation = load_classifier(seed_dir / "formation_model.pt", device)
+                children = {
+                    f: load_classifier(seed_dir / "children" / f"formation_{f:02d}.pt",
+                                       device)
+                    for f in spec.children
+                }
+                members.append(HierarchyModels(formation, children))
+            models: HierarchyModels | HierarchyEnsemble = HierarchyEnsemble(members)
+        else:
+            formation = load_classifier(model_root / "formation_model.pt", device)
+            children = {
+                f: load_classifier(model_root / "children" / f"formation_{f:02d}.pt",
+                                   device)
+                for f in spec.children
+            }
+            models = HierarchyModels(formation, children)
+        routing = str((meta.get("model") or {}).get("routing", "hard"))
         na_payload = meta.get("na_handling") or {}
         na_values = (np.asarray(na_payload["values"], dtype=np.float32)
                      if na_payload.get("values") is not None else None)
@@ -1324,7 +1526,7 @@ class HierarchyPredictor:
                 },
             }
         return cls(models, spec, scaler, list(meta["feature_columns"]), device,
-                   na_values, gates)
+                   na_values, gates, routing=routing)
 
     @torch.no_grad()
     def predict(self, X: np.ndarray, batch_size: int = 16384
@@ -1337,7 +1539,7 @@ class HierarchyPredictor:
         confidence = np.empty(len(Xs), np.float32)
         for start in range(0, len(Xs), batch_size):
             chunk = Xs[start:start + batch_size]
-            formation_prob = predict_proba(self.models.formation_model, chunk, self.device)
+            formation_prob = formation_probability(self.models, chunk, self.device)
             f_pred = formation_prob.argmax(axis=1).astype(np.int64)
             if self.gates is not None:
                 gate_probs = np.column_stack([
@@ -1349,8 +1551,12 @@ class HierarchyPredictor:
                     if sel.any():
                         formation_prob[sel, :] = 0.0
                         formation_prob[sel, f] = gate_probs[sel, k]
-            a_pred, conf = route_by_formation(self.models, self.spec, chunk, f_pred,
-                                              formation_prob, self.device)
+            if self.routing == "soft":
+                _, a_pred, conf = route_soft(self.models, self.spec, chunk, self.device,
+                                             formation_prob=formation_prob)
+            else:
+                a_pred, conf = route_by_formation(self.models, self.spec, chunk, f_pred,
+                                                  formation_prob, self.device)
             formation_pred[start:start + batch_size] = f_pred
             alliance_pred[start:start + batch_size] = a_pred
             confidence[start:start + batch_size] = conf
@@ -1415,6 +1621,22 @@ def _test_frame(dataset: Dataset, test_idx: np.ndarray) -> dict:
         "X": frame["X"].to_numpy()[test_idx] if "X" in frame.columns else np.nan,
         "Y": frame["Y"].to_numpy()[test_idx] if "Y" in frame.columns else np.nan,
     }
+
+
+def _save_hierarchy_bundle(models: HierarchyModels | HierarchyEnsemble,
+                           out_dir: Path) -> None:
+    """保存单模型或多种子集成模型；集成模型按 seed_i 子目录存放。"""
+    if isinstance(models, HierarchyEnsemble):
+        for i, member in enumerate(models.members):
+            root = out_dir / "models" / "hierarchy" / f"seed_{i}"
+            save_classifier(member.formation_model, root / "formation_model.pt")
+            for f, child in member.child_models.items():
+                save_classifier(child, root / "children" / f"formation_{f:02d}.pt")
+    else:
+        root = out_dir / "models" / "hierarchy"
+        save_classifier(models.formation_model, root / "formation_model.pt")
+        for f, child in models.child_models.items():
+            save_classifier(child, root / "children" / f"formation_{f:02d}.pt")
 
 
 def run(cfg: ExperimentConfig) -> dict:
@@ -1485,6 +1707,7 @@ def run(cfg: ExperimentConfig) -> dict:
 
     for kind in kinds:
         logger.info("===== 训练 %s =====", kind)
+        soft_pred = soft_conf = None
         if kind == "flat":
             model, hist = train_one(
                 dataset.num_features, dataset.num_alliances,
@@ -1501,17 +1724,16 @@ def run(cfg: ExperimentConfig) -> dict:
             histories = {"flat": hist}
         else:
             models = train_hierarchy(dataset, split, X_scaled, spec, cfg, device, logger)
-            formation_prob_test = predict_proba(models.formation_model, X_test, device)
+            formation_prob_test = formation_probability(models, X_test, device)
             formation_pred = formation_prob_test.argmax(axis=1).astype(np.int64)
             alliance_pred, confidence = route_by_formation(
                 models, spec, X_test, formation_pred, formation_prob_test, device)
             oracle_pred, oracle_conf = route_oracle(
                 models, spec, X_test, formation_test, device)
-            save_classifier(models.formation_model,
-                            out_dir / "models" / "hierarchy" / "formation_model.pt")
-            for f, child in models.child_models.items():
-                save_classifier(child, out_dir / "models" / "hierarchy" / "children"
-                                / f"formation_{f:02d}.pt")
+            if cfg.routing == "soft":
+                _, soft_pred, soft_conf = route_soft(
+                    models, spec, X_test, device, formation_prob=formation_prob_test)
+            _save_hierarchy_bundle(models, out_dir)
             histories = models.histories
 
             # QTP R4：验证集指标（用于选型参考，不参与 test 调参）
@@ -1566,6 +1788,11 @@ def run(cfg: ExperimentConfig) -> dict:
                 "hierarchy_alliance_oracle", alliance_test, oracle_pred,
                 list(range(spec.num_alliances)), spec.alliance_names,
                 out_dir, cfg, reports, logger)
+            if cfg.routing == "soft" and soft_pred is not None:
+                summary[kind]["alliance_soft"] = evaluate_and_save(
+                    "hierarchy_alliance_soft", alliance_test, soft_pred,
+                    list(range(spec.num_alliances)), spec.alliance_names,
+                    out_dir, cfg, reports, logger)
 
         if kind == "hierarchy" and gates is not None:
             gate_probs = np.column_stack([
@@ -1653,6 +1880,14 @@ def run(cfg: ExperimentConfig) -> dict:
                 "confidence_oracle": oracle_conf,
             }).to_csv(out_dir / "predictions_hierarchy_oracle_test.csv", index=False,
                       encoding="utf-8-sig")
+            if soft_pred is not None:
+                pd.DataFrame({
+                    **_test_frame(dataset, test_idx),
+                    "alliance_true": alliance_test,
+                    "alliance_pred_soft": soft_pred,
+                    "confidence_soft": soft_conf,
+                }).to_csv(out_dir / "predictions_hierarchy_soft_test.csv", index=False,
+                          encoding="utf-8-sig")
 
         (out_dir / f"history_{kind}.json").write_text(
             json.dumps(histories, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -1676,7 +1911,9 @@ def run(cfg: ExperimentConfig) -> dict:
             "diagnostics": gates["diagnostics"],
         },
         "model": {
-            "type": "AllianceDNN",
+            "type": "ResMLP" if cfg.arch == "resmlp" else "AllianceDNN",
+            "arch": cfg.arch,
+            "activation": cfg.activation,
             "framework": "pytorch",
             "hidden_units": list(cfg.hidden_units),
             "dropout": cfg.dropout,
@@ -1687,6 +1924,9 @@ def run(cfg: ExperimentConfig) -> dict:
             "alpha": cfg.alpha,
             "gamma": cfg.gamma,
             "l2": cfg.l2,
+            "routing": cfg.routing,
+            "seeds": list(cfg.seeds) if cfg.seeds else [cfg.seed],
+            "ensemble_size": len(cfg.seeds) if cfg.seeds else 1,
         },
         "scaler": {
             "mean": scaler.mean_.tolist(),

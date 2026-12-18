@@ -1,0 +1,122 @@
+{
+  "name": "ens3_r0_v22_resmlp_focal_none_oa_lr",
+  "result_dir": "/Users/brinley_h/Desktop/HighLight/dnnGrassland/Eurasia_code/test1217/results/ens3_r0_v22_resmlp_focal_none_oa_lr",
+  "config_path": "/Users/brinley_h/Desktop/HighLight/dnnGrassland/Eurasia_code/test1217/configs/ens3_r0_v22_resmlp_focal_none_oa_lr.json",
+  "models_dir": "/Users/brinley_h/Desktop/HighLight/dnnGrassland/Eurasia_code/test1217/results/ens3_r0_v22_resmlp_focal_none_oa_lr/models",
+  "selection_metric": "0.5*alliance_soft.OA + 0.5*alliance_soft.MacroF1",
+  "metrics": {
+    "formation": {
+      "n": 4507,
+      "OA": 0.7435100954071444,
+      "OA_ci_low": 0.7305570232041253,
+      "OA_ci_high": 0.7560484031535636,
+      "MacroF1": 0.6432854073906434,
+      "WeightedF1": 0.7409849517982916,
+      "BalancedAcc": 0.6474757821149991,
+      "Kappa": 0.6407078165496161
+    },
+    "alliance_e2e": {
+      "n": 4507,
+      "OA": 0.5558020856445529,
+      "OA_ci_low": 0.5412542300861082,
+      "OA_ci_high": 0.5702548949516674,
+      "MacroF1": 0.46326678244578284,
+      "WeightedF1": 0.5466090362882997,
+      "BalancedAcc": 0.45855709389061705,
+      "Kappa": 0.548065193110046
+    },
+    "alliance_soft": {
+      "n": 4507,
+      "OA": 0.5700022187708009,
+      "OA_ci_low": 0.5554947810101069,
+      "OA_ci_high": 0.5843904235601444,
+      "MacroF1": 0.4832466709201214,
+      "WeightedF1": 0.5615087363488702,
+      "BalancedAcc": 0.481406009823515,
+      "Kappa": 0.5623642184433641
+    },
+    "alliance_oracle": {
+      "n": 4507,
+      "OA": 0.7111160417128911,
+      "OA_ci_low": 0.6977080901010905,
+      "OA_ci_high": 0.7241644048231385,
+      "MacroF1": 0.6341852377469468,
+      "WeightedF1": 0.7057682627448687,
+      "BalancedAcc": 0.6363822549989635,
+      "Kappa": 0.7061995350052097
+    }
+  },
+  "prior_adjustment": {
+    "tau_0.25": {
+      "OA": 0.5502551586421123,
+      "MacroF1": 0.48502310784241465,
+      "WeightedF1": 0.5483271557888271,
+      "BalancedAcc": 0.527074194934037
+    },
+    "tau_0.50": {
+      "OA": 0.5025515864211227,
+      "MacroF1": 0.452962075037408,
+      "WeightedF1": 0.506816810497422,
+      "BalancedAcc": 0.5380293628334766
+    },
+    "tau_0.75": {
+      "OA": 0.43687597071222545,
+      "MacroF1": 0.41504821376760476,
+      "WeightedF1": 0.44243356266863565,
+      "BalancedAcc": 0.5367334631809388
+    }
+  },
+  "config": {
+    "data": "/Users/brinley_h/Desktop/HighLight/dnnGrassland/Eurasia_code/traindata/EA_CA_traindata_deleted1217.csv",
+    "seed": 42,
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "model_type": "hierarchy",
+    "arch": "resmlp",
+    "hidden_units": [
+      256,
+      256,
+      256
+    ],
+    "dropout": 0.3,
+    "activation": "silu",
+    "loss": "focal",
+    "alpha": 0.25,
+    "gamma": 2.0,
+    "label_smoothing": 0.0,
+    "class_weight_mode": "none",
+    "class_weight_cap": 3.0,
+    "monitor": "oa",
+    "scheduler": "plateau",
+    "sched_on_loss": false,
+    "lr_factor": 0.5,
+    "lr_patience": 10,
+    "epochs": 500,
+    "batch_size": 64,
+    "lr": 0.0005,
+    "l2": 0.001,
+    "optimizer": "adam",
+    "early_stopping_patience": 30,
+    "na_policy": "median",
+    "derived_phenology": false,
+    "parent_temperature": 1.0,
+    "prior_taus": [
+      0.0,
+      0.25,
+      0.5,
+      0.75
+    ],
+    "bootstrap": 200,
+    "smoke": false,
+    "smoke_max_per_class": 12,
+    "device": null,
+    "save_models": true,
+    "test_size": 0.2,
+    "val_size": 0.1,
+    "drop_features": [],
+    "name": "ens3_r0_v22_resmlp_focal_none_oa_lr"
+  }
+}

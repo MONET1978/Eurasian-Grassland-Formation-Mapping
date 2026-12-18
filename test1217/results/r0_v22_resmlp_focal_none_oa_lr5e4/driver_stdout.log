@@ -1,0 +1,172 @@
+2026-12-18 02:06:01 | INFO | torch=2.15.0 | device=mps | seed=42 | threads=1
+2026-12-18 02:06:01 | INFO | config={"name": "r0_v22_resmlp_focal_none_oa_lr5e4", "data": "/Users/brinley_h/Desktop/HighLight/dnnGrassland/Eurasia_code/traindata/EA_CA_traindata_deleted1217.csv", "out_dir": "", "seed": 42, "seeds": [], "model_type": "hierarchy", "arch": "resmlp", "hidden_units": [256, 256, 256], "dropout": 0.3, "activation": "silu", "loss": "focal", "alpha": 0.25, "gamma": 2.0, "label_smoothing": 0.0, "class_weight_mode": "none", "class_weight_cap": 3.0, "monitor": "oa", "scheduler": "plateau", "sched_on_loss": false, "lr_factor": 0.5, "lr_patience": 10, "epochs": 500, "batch_size": 64, "lr": 0.0005, "l2": 0.001, "optimizer": "adam", "early_stopping_patience": 30, "na_policy": "median", "drop_features": [], "derived_phenology": false, "parent_temperature": 1.0, "prior_taus": [0.0, 0.25, 0.5, 0.75], "bootstrap": 200, "smoke": false, "smoke_max_per_class": 12, "device": null, "save_models": false, "test_size": 0.2, "val_size": 0.1}
+2026-12-18 02:06:01 | INFO | 自动识别生态特征列 315 个（已排除 6 个标签/坐标/属性列）
+2026-12-18 02:06:01 | WARNING | 保留含缺失样本：4661 行含 NaN（174143 个缺失单元），插补策略=median
+2026-12-18 02:06:01 | INFO | 数据: 22558 样本, 315 特征, 7 Formation, 275 Alliance
+2026-12-18 02:06:01 | INFO | train: 15794 样本, 7 Formation, 275 Alliance
+2026-12-18 02:06:01 | INFO | val: 2257 样本, 7 Formation, 275 Alliance
+2026-12-18 02:06:01 | INFO | test: 4507 样本, 7 Formation, 275 Alliance
+2026-12-18 02:06:01 | INFO | ===== seed 42 / 1 =====
+2026-12-18 02:06:01 | INFO |   训练 Formation 父模型（arch=resmlp, loss=focal, weights=none, monitor=oa）
+2026-12-18 02:06:03 | INFO |   Formation epoch    1 | train_loss=1.67214 acc=0.5239 | val_loss=0.13044 acc=0.6097 f1=0.4055 bal=0.3841 | monitor=0.6097 | lr=5.00e-04
+2026-12-18 02:06:20 | INFO |   Formation epoch   25 | train_loss=0.12673 acc=0.6454 | val_loss=0.10888 acc=0.6451 f1=0.3710 bal=0.3732 | monitor=0.6451 | lr=5.00e-04
+2026-12-18 02:06:37 | INFO |   Formation epoch   50 | train_loss=0.09032 acc=0.7206 | val_loss=0.09305 acc=0.6943 f1=0.5682 bal=0.5448 | monitor=0.6943 | lr=1.25e-04
+2026-12-18 02:06:55 | INFO |   Formation epoch   75 | train_loss=0.07817 acc=0.7517 | val_loss=0.09412 acc=0.7054 f1=0.6040 bal=0.5795 | monitor=0.7054 | lr=1.25e-04
+2026-12-18 02:07:12 | INFO |   Formation epoch  100 | train_loss=0.06392 acc=0.7933 | val_loss=0.09492 acc=0.7240 f1=0.6293 bal=0.5895 | monitor=0.7240 | lr=6.25e-05
+2026-12-18 02:07:30 | INFO |   Formation epoch  125 | train_loss=0.05509 acc=0.8220 | val_loss=0.09446 acc=0.7337 f1=0.6361 bal=0.6151 | monitor=0.7337 | lr=3.13e-05
+2026-12-18 02:07:49 | INFO |   Formation epoch  150 | train_loss=0.04914 acc=0.8425 | val_loss=0.10091 acc=0.7373 f1=0.6424 bal=0.6228 | monitor=0.7373 | lr=1.56e-05
+2026-12-18 02:08:07 | INFO |   Formation epoch  175 | train_loss=0.04534 acc=0.8494 | val_loss=0.10958 acc=0.7412 f1=0.6391 bal=0.6266 | monitor=0.7412 | lr=7.81e-06
+2026-12-18 02:08:23 | INFO |   Formation 早停于第 197 轮（最佳 oa=0.750554, 最佳轮次 167）
+2026-12-18 02:08:23 | INFO |   训练子模型 Formation[0] 丛生草草地（89 Alliance, 训练 6647, 验证 950）
+2026-12-18 02:08:23 | INFO |   Formation[0]-丛生草草地 epoch    1 | train_loss=2.51585 acc=0.2442 | val_loss=0.48483 acc=0.3663 f1=0.1380 bal=0.1677 | monitor=0.3663 | lr=5.00e-04
+2026-12-18 02:08:30 | INFO |   Formation[0]-丛生草草地 epoch   25 | train_loss=0.36321 acc=0.6162 | val_loss=0.28381 acc=0.5516 f1=0.4247 bal=0.4377 | monitor=0.5516 | lr=5.00e-04
+2026-12-18 02:08:38 | INFO |   Formation[0]-丛生草草地 epoch   50 | train_loss=0.25626 acc=0.6782 | val_loss=0.27493 acc=0.5726 f1=0.4744 bal=0.4842 | monitor=0.5726 | lr=5.00e-04
+2026-12-18 02:08:46 | INFO |   Formation[0]-丛生草草地 epoch   75 | train_loss=0.22747 acc=0.7197 | val_loss=0.26201 acc=0.5884 f1=0.5050 bal=0.5263 | monitor=0.5884 | lr=5.00e-04
+2026-12-18 02:08:53 | INFO |   Formation[0]-丛生草草地 epoch  100 | train_loss=0.12771 acc=0.8580 | val_loss=0.24574 acc=0.6432 f1=0.5606 bal=0.5734 | monitor=0.6432 | lr=1.25e-04
+2026-12-18 02:09:02 | INFO |   Formation[0]-丛生草草地 epoch  125 | train_loss=0.09786 acc=0.8933 | val_loss=0.26166 acc=0.6547 f1=0.5648 bal=0.5778 | monitor=0.6547 | lr=6.25e-05
+2026-12-18 02:09:10 | INFO |   Formation[0]-丛生草草地 epoch  150 | train_loss=0.08291 acc=0.9138 | val_loss=0.26376 acc=0.6789 f1=0.5935 bal=0.6099 | monitor=0.6789 | lr=3.13e-05
+2026-12-18 02:09:17 | INFO |   Formation[0]-丛生草草地 epoch  175 | train_loss=0.07581 acc=0.9198 | val_loss=0.26759 acc=0.6758 f1=0.5836 bal=0.5983 | monitor=0.6758 | lr=3.13e-05
+2026-12-18 02:09:25 | INFO |   Formation[0]-丛生草草地 早停于第 198 轮（最佳 oa=0.684211, 最佳轮次 168）
+2026-12-18 02:09:25 | INFO |   训练子模型 Formation[1] 半灌木和草本荒漠（59 Alliance, 训练 2781, 验证 397）
+2026-12-18 02:09:25 | INFO |   Formation[1]-半灌木和草本荒漠 epoch    1 | train_loss=2.60473 acc=0.1895 | val_loss=0.54931 acc=0.2469 f1=0.0729 bal=0.0970 | monitor=0.2469 | lr=5.00e-04
+2026-12-18 02:09:28 | INFO |   Formation[1]-半灌木和草本荒漠 epoch   25 | train_loss=0.63633 acc=0.6318 | val_loss=0.30705 acc=0.5038 f1=0.4344 bal=0.4530 | monitor=0.5038 | lr=5.00e-04
+2026-12-18 02:09:31 | INFO |   Formation[1]-半灌木和草本荒漠 epoch   50 | train_loss=0.34040 acc=0.7282 | val_loss=0.29268 acc=0.5718 f1=0.4638 bal=0.4792 | monitor=0.5718 | lr=5.00e-04
+2026-12-18 02:09:34 | INFO |   Formation[1]-半灌木和草本荒漠 epoch   75 | train_loss=0.25311 acc=0.7512 | val_loss=0.28800 acc=0.5793 f1=0.4837 bal=0.4916 | monitor=0.5793 | lr=2.50e-04
+2026-12-18 02:09:38 | INFO |   Formation[1]-半灌木和草本荒漠 epoch  100 | train_loss=0.17099 acc=0.8328 | val_loss=0.27902 acc=0.6247 f1=0.5479 bal=0.5554 | monitor=0.6247 | lr=2.50e-04
+2026-12-18 02:09:41 | INFO |   Formation[1]-半灌木和草本荒漠 epoch  125 | train_loss=0.12892 acc=0.8885 | val_loss=0.29016 acc=0.6196 f1=0.5561 bal=0.5614 | monitor=0.6196 | lr=1.25e-04
+2026-12-18 02:09:44 | INFO |   Formation[1]-半灌木和草本荒漠 早停于第 148 轮（最佳 oa=0.659950, 最佳轮次 118）
+2026-12-18 02:09:44 | INFO |   训练子模型 Formation[2] 半灌木草地（20 Alliance, 训练 921, 验证 132）
+2026-12-18 02:09:44 | INFO |   Formation[2]-半灌木草地 epoch    1 | train_loss=2.41137 acc=0.2910 | val_loss=0.39721 acc=0.4394 f1=0.2616 bal=0.2914 | monitor=0.4394 | lr=5.00e-04
+2026-12-18 02:09:45 | INFO |   Formation[2]-半灌木草地 epoch   25 | train_loss=1.11595 acc=0.7850 | val_loss=0.14440 acc=0.7424 f1=0.7667 bal=0.7909 | monitor=0.7424 | lr=5.00e-04
+2026-12-18 02:09:46 | INFO |   Formation[2]-半灌木草地 epoch   50 | train_loss=0.65807 acc=0.9207 | val_loss=0.11626 acc=0.8182 f1=0.8063 bal=0.8286 | monitor=0.8182 | lr=2.50e-04
+2026-12-18 02:09:48 | INFO |   Formation[2]-半灌木草地 epoch   75 | train_loss=0.52222 acc=0.9338 | val_loss=0.12581 acc=0.8409 f1=0.8347 bal=0.8573 | monitor=0.8409 | lr=1.25e-04
+2026-12-18 02:09:49 | INFO |   Formation[2]-半灌木草地 早停于第 99 轮（最佳 oa=0.856061, 最佳轮次 69）
+2026-12-18 02:09:49 | INFO |   训练子模型 Formation[3] 小半乔木和灌木荒漠（3 Alliance, 训练 45, 验证 6）
+2026-12-18 02:09:49 | INFO |   Formation[3]-小半乔木和灌木荒漠 epoch    1 | train_loss=2.19743 acc=0.3333 | val_loss=0.09621 acc=0.8333 f1=0.6190 bal=0.6667 | monitor=0.8333 | lr=5.00e-04
+2026-12-18 02:09:49 | INFO |   Formation[3]-小半乔木和灌木荒漠 epoch   25 | train_loss=1.71395 acc=1.0000 | val_loss=0.00000 acc=1.0000 f1=1.0000 bal=1.0000 | monitor=1.0000 | lr=1.25e-04
+2026-12-18 02:09:49 | INFO |   Formation[3]-小半乔木和灌木荒漠 早停于第 33 轮（最佳 oa=1.000000, 最佳轮次 3）
+2026-12-18 02:09:49 | INFO |   训练子模型 Formation[4] 杂类草草地（57 Alliance, 训练 1362, 验证 195）
+2026-12-18 02:09:49 | INFO |   Formation[4]-杂类草草地 epoch    1 | train_loss=2.76543 acc=0.1535 | val_loss=0.48494 acc=0.3897 f1=0.1824 bal=0.2127 | monitor=0.3897 | lr=5.00e-04
+2026-12-18 02:09:51 | INFO |   Formation[4]-杂类草草地 epoch   25 | train_loss=1.00300 acc=0.7504 | val_loss=0.23150 acc=0.6308 f1=0.5223 bal=0.5673 | monitor=0.6308 | lr=5.00e-04
+2026-12-18 02:09:52 | INFO |   Formation[4]-杂类草草地 epoch   50 | train_loss=0.59587 acc=0.8811 | val_loss=0.22915 acc=0.6513 f1=0.5562 bal=0.5807 | monitor=0.6513 | lr=2.50e-04
+2026-12-18 02:09:54 | INFO |   Formation[4]-杂类草草地 epoch   75 | train_loss=0.44950 acc=0.9104 | val_loss=0.24851 acc=0.6821 f1=0.5909 bal=0.6178 | monitor=0.6821 | lr=1.25e-04
+2026-12-18 02:09:55 | INFO |   Formation[4]-杂类草草地 早停于第 95 轮（最佳 oa=0.692308, 最佳轮次 65）
+2026-12-18 02:09:55 | INFO |   训练子模型 Formation[5] 根茎草草地（42 Alliance, 训练 3912, 验证 559）
+2026-12-18 02:09:55 | INFO |   Formation[5]-根茎草草地 epoch    1 | train_loss=2.27299 acc=0.4238 | val_loss=0.26576 acc=0.5564 f1=0.1358 bal=0.1446 | monitor=0.5564 | lr=5.00e-04
+2026-12-18 02:10:00 | INFO |   Formation[5]-根茎草草地 epoch   25 | train_loss=0.30464 acc=0.7618 | val_loss=0.16708 acc=0.6762 f1=0.5101 bal=0.5088 | monitor=0.6762 | lr=5.00e-04
+2026-12-18 02:10:04 | INFO |   Formation[5]-根茎草草地 epoch   50 | train_loss=0.12976 acc=0.8873 | val_loss=0.14818 acc=0.7245 f1=0.5802 bal=0.5565 | monitor=0.7245 | lr=2.50e-04
+2026-12-18 02:10:09 | INFO |   Formation[5]-根茎草草地 epoch   75 | train_loss=0.08541 acc=0.9215 | val_loss=0.16162 acc=0.7352 f1=0.5547 bal=0.5399 | monitor=0.7352 | lr=1.25e-04
+2026-12-18 02:10:13 | INFO |   Formation[5]-根茎草草地 epoch  100 | train_loss=0.06770 acc=0.9473 | val_loss=0.17430 acc=0.7352 f1=0.5493 bal=0.5245 | monitor=0.7352 | lr=6.25e-05
+2026-12-18 02:10:18 | INFO |   Formation[5]-根茎草草地 epoch  125 | train_loss=0.05717 acc=0.9622 | val_loss=0.18187 acc=0.7388 f1=0.5201 bal=0.5042 | monitor=0.7388 | lr=1.56e-05
+2026-12-18 02:10:20 | INFO |   Formation[5]-根茎草草地 早停于第 139 轮（最佳 oa=0.758497, 最佳轮次 109）
+2026-12-18 02:10:20 | INFO |   训练子模型 Formation[6] 灌草丛（5 Alliance, 训练 126, 验证 18）
+2026-12-18 02:10:20 | INFO |   Formation[6]-灌草丛 epoch    1 | train_loss=2.22287 acc=0.3095 | val_loss=0.29671 acc=0.7222 f1=0.3630 bal=0.3833 | monitor=0.7222 | lr=5.00e-04
+2026-12-18 02:10:20 | INFO |   Formation[6]-灌草丛 epoch   25 | train_loss=1.67737 acc=0.9206 | val_loss=0.07780 acc=0.7778 f1=0.6570 bal=0.7500 | monitor=0.7778 | lr=2.50e-04
+2026-12-18 02:10:20 | INFO |   Formation[6]-灌草丛 早停于第 42 轮（最佳 oa=0.888889, 最佳轮次 12）
+2026-12-18 02:10:23 | INFO | 输出目录: /Users/brinley_h/Desktop/HighLight/dnnGrassland/Eurasia_code/test1217/results/r0_v22_resmlp_focal_none_oa_lr5e4
+{
+  "name": "r0_v22_resmlp_focal_none_oa_lr5e4",
+  "out_dir": "/Users/brinley_h/Desktop/HighLight/dnnGrassland/Eurasia_code/test1217/results/r0_v22_resmlp_focal_none_oa_lr5e4",
+  "metrics": {
+    "formation": {
+      "n": 4507,
+      "OA": 0.7297537164410917,
+      "OA_ci_low": 0.7165968619777074,
+      "OA_ci_high": 0.7425192373328957,
+      "MacroF1": 0.6276076339889338,
+      "MacroF1_ci_low": 0.5881128659917468,
+      "MacroF1_ci_high": 0.6646604222905741,
+      "WeightedF1": 0.7282204371940003,
+      "BalancedAcc": 0.6382315459765605,
+      "Kappa": 0.6205253640557824,
+      "Kappa_ci_low": 0.6049624870593346,
+      "Kappa_ci_high": 0.6371707181997259
+    },
+    "alliance_e2e": {
+      "n": 4507,
+      "OA": 0.5471488795207455,
+      "OA_ci_low": 0.5325822781655815,
+      "OA_ci_high": 0.5616351734070918,
+      "MacroF1": 0.45643860549564386,
+      "MacroF1_ci_low": 0.40755152138612444,
+      "MacroF1_ci_high": 0.45246442337409204,
+      "WeightedF1": 0.5390010838830845,
+      "BalancedAcc": 0.4579246190173089,
+      "Kappa": 0.5394758534124557,
+      "Kappa_ci_low": 0.5275001348956417,
+      "Kappa_ci_high": 0.5532914185001627
+    },
+    "alliance_soft": {
+      "n": 4507,
+      "OA": 0.561127135566896,
+      "OA_ci_low": 0.5465930258819748,
+      "OA_ci_high": 0.5755571289804794,
+      "MacroF1": 0.47704075223240133,
+      "MacroF1_ci_low": 0.4290277033807117,
+      "MacroF1_ci_high": 0.4761517449030134,
+      "WeightedF1": 0.5542149242265888,
+      "BalancedAcc": 0.47907805635801654,
+      "Kappa": 0.5535262420423379,
+      "Kappa_ci_low": 0.5404395344476366,
+      "Kappa_ci_high": 0.5684413149000712
+    },
+    "alliance_oracle": {
+      "n": 4507,
+      "OA": 0.7062347459507433,
+      "OA_ci_low": 0.692765590242534,
+      "OA_ci_high": 0.7193526273424062,
+      "MacroF1": 0.6341109224669125,
+      "MacroF1_ci_low": 0.5805934568678293,
+      "MacroF1_ci_high": 0.6255709248708289,
+      "WeightedF1": 0.7012484245792383,
+      "BalancedAcc": 0.6374488082528927,
+      "Kappa": 0.7012470709935149,
+      "Kappa_ci_low": 0.6899060358430741,
+      "Kappa_ci_high": 0.7148153123075427
+    },
+    "alliance_soft_prior": {
+      "tau_0.25": {
+        "n": 4507,
+        "OA": 0.5347237630352785,
+        "OA_ci_low": 0.5201379794787541,
+        "OA_ci_high": 0.549250402503003,
+        "MacroF1": 0.47338357092925437,
+        "MacroF1_ci_low": 0.428659766070023,
+        "MacroF1_ci_high": 0.47233177437879875,
+        "WeightedF1": 0.5337244716598012,
+        "BalancedAcc": 0.5115759502882987,
+        "Kappa": 0.5278750980286273,
+        "Kappa_ci_low": 0.5161709147700887,
+        "Kappa_ci_high": 0.5411348540760281
+      },
+      "tau_0.50": {
+        "n": 4507,
+        "OA": 0.4876858220545818,
+        "OA_ci_low": 0.4731093205305317,
+        "OA_ci_high": 0.5022832979998997,
+        "MacroF1": 0.44484790935652374,
+        "MacroF1_ci_low": 0.4034794508223265,
+        "MacroF1_ci_high": 0.44526724556260017,
+        "WeightedF1": 0.4921053090369894,
+        "BalancedAcc": 0.5218579108694641,
+        "Kappa": 0.48162196459832096,
+        "Kappa_ci_low": 0.4685770863072486,
+        "Kappa_ci_high": 0.4950334409406506
+      },
+      "tau_0.75": {
+        "n": 4507,
+        "OA": 0.4346571999112492,
+        "OA_ci_low": 0.4202464682962868,
+        "OA_ci_high": 0.44917922823005557,
+        "MacroF1": 0.4096511338471318,
+        "MacroF1_ci_low": 0.37049303463493805,
+        "MacroF1_ci_high": 0.41221342160945157,
+        "WeightedF1": 0.4406035745866466,
+        "BalancedAcc": 0.5164950644797477,
+        "Kappa": 0.429264687201371,
+        "Kappa_ci_low": 0.41544710522525224,
+        "Kappa_ci_high": 0.44301785841903435
+      }
+    }
+  }
+}

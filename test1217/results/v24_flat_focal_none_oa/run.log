@@ -1,0 +1,22 @@
+2026-12-18 01:23:52 | INFO | torch=2.15.0 | device=mps | seed=42 | threads=1
+2026-12-18 01:23:52 | INFO | config={"name": "v24_flat_focal_none_oa", "data": "/Users/brinley_h/Desktop/HighLight/dnnGrassland/Eurasia_code/traindata/EA_CA_traindata_deleted1217.csv", "out_dir": "", "seed": 42, "seeds": [], "model_type": "flat", "arch": "mlp", "hidden_units": [256, 128, 64, 32], "dropout": 0.3, "activation": "relu", "loss": "focal", "alpha": 0.25, "gamma": 2.0, "label_smoothing": 0.0, "class_weight_mode": "none", "class_weight_cap": 3.0, "monitor": "oa", "scheduler": "plateau", "sched_on_loss": false, "lr_factor": 0.5, "lr_patience": 10, "epochs": 500, "batch_size": 64, "lr": 0.001, "l2": 0.001, "optimizer": "adam", "early_stopping_patience": 30, "na_policy": "median", "drop_features": [], "derived_phenology": false, "parent_temperature": 1.0, "prior_taus": [0.0, 0.25, 0.5, 0.75], "bootstrap": 200, "smoke": false, "smoke_max_per_class": 12, "device": null, "save_models": false, "test_size": 0.2, "val_size": 0.1}
+2026-12-18 01:23:52 | INFO | 自动识别生态特征列 315 个（已排除 6 个标签/坐标/属性列）
+2026-12-18 01:23:52 | WARNING | 保留含缺失样本：4661 行含 NaN（174143 个缺失单元），插补策略=median
+2026-12-18 01:23:52 | INFO | 数据: 22558 样本, 315 特征, 7 Formation, 275 Alliance
+2026-12-18 01:23:52 | INFO | train: 15794 样本, 7 Formation, 275 Alliance
+2026-12-18 01:23:52 | INFO | val: 2257 样本, 7 Formation, 275 Alliance
+2026-12-18 01:23:52 | INFO | test: 4507 样本, 7 Formation, 275 Alliance
+2026-12-18 01:23:54 | INFO |   flat-Alliance epoch    1 | train_loss=1.60078 acc=0.1061 | val_loss=1.01575 acc=0.1768 f1=0.0097 bal=0.0215 | monitor=0.1768 | lr=1.00e-03
+2026-12-18 01:24:19 | INFO |   flat-Alliance epoch   25 | train_loss=0.79964 acc=0.2186 | val_loss=0.63679 acc=0.2645 f1=0.0436 bal=0.0675 | monitor=0.2645 | lr=1.00e-03
+2026-12-18 01:24:46 | INFO |   flat-Alliance epoch   50 | train_loss=0.72486 acc=0.2446 | val_loss=0.59083 acc=0.2853 f1=0.0589 bal=0.0864 | monitor=0.2853 | lr=5.00e-04
+2026-12-18 01:25:08 | INFO |   flat-Alliance epoch   75 | train_loss=0.67887 acc=0.2697 | val_loss=0.55451 acc=0.3110 f1=0.0691 bal=0.0989 | monitor=0.3110 | lr=2.50e-04
+2026-12-18 01:25:25 | INFO |   flat-Alliance epoch  100 | train_loss=0.64165 acc=0.2937 | val_loss=0.52937 acc=0.3234 f1=0.0849 bal=0.1142 | monitor=0.3234 | lr=1.25e-04
+2026-12-18 01:25:51 | INFO |   flat-Alliance epoch  125 | train_loss=0.60720 acc=0.3158 | val_loss=0.50909 acc=0.3341 f1=0.0845 bal=0.1138 | monitor=0.3341 | lr=6.25e-05
+2026-12-18 01:26:19 | INFO |   flat-Alliance epoch  150 | train_loss=0.58700 acc=0.3299 | val_loss=0.49803 acc=0.3474 f1=0.0934 bal=0.1216 | monitor=0.3474 | lr=3.13e-05
+2026-12-18 01:26:41 | INFO |   flat-Alliance epoch  175 | train_loss=0.57833 acc=0.3382 | val_loss=0.49253 acc=0.3478 f1=0.0999 bal=0.1264 | monitor=0.3478 | lr=3.13e-05
+2026-12-18 01:27:04 | INFO |   flat-Alliance epoch  200 | train_loss=0.56636 acc=0.3468 | val_loss=0.48682 acc=0.3549 f1=0.1050 bal=0.1313 | monitor=0.3549 | lr=1.56e-05
+2026-12-18 01:27:31 | INFO |   flat-Alliance epoch  225 | train_loss=0.55759 acc=0.3516 | val_loss=0.48345 acc=0.3593 f1=0.1091 bal=0.1337 | monitor=0.3593 | lr=7.81e-06
+2026-12-18 01:27:51 | INFO |   flat-Alliance epoch  250 | train_loss=0.55583 acc=0.3559 | val_loss=0.48170 acc=0.3646 f1=0.1119 bal=0.1366 | monitor=0.3646 | lr=7.81e-06
+2026-12-18 01:28:13 | INFO |   flat-Alliance epoch  275 | train_loss=0.54693 acc=0.3610 | val_loss=0.47951 acc=0.3624 f1=0.1093 bal=0.1344 | monitor=0.3624 | lr=1.95e-06
+2026-12-18 01:28:13 | INFO |   flat-Alliance 早停于第 275 轮（最佳 oa=0.367745, 最佳轮次 245）
+2026-12-18 01:28:13 | INFO | 输出目录: /Users/brinley_h/Desktop/HighLight/dnnGrassland/Eurasia_code/test1217/results/v24_flat_focal_none_oa

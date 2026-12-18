@@ -1,0 +1,88 @@
+2026-12-17 23:32:46 | 启动: v02_cce_balanced_oa
+2026-12-17 23:37:45 | 完成: v02_cce_balanced_oa | status=ok | 299.2s | soft_OA=0.28289327712447304 soft_F1=0.28739049818669293
+2026-12-17 23:37:52 | 启动: v03_cce_none_oa
+2026-12-17 23:43:08 | 完成: v03_cce_none_oa | status=ok | 316.0s | soft_OA=0.5076547592633681 soft_F1=0.30840784946319894
+2026-12-17 23:43:08 | 启动: v04_focal_sqrt_oa
+2026-12-17 23:47:56 | 完成: v04_focal_sqrt_oa | status=ok | 288.5s | soft_OA=0.4180164189039272 soft_F1=0.339730718181199
+2026-12-17 23:47:56 | 启动: v05_focal_capped_oa
+2026-12-17 23:52:58 | 完成: v05_focal_capped_oa | status=ok | 302.1s | soft_OA=0.4331040603505658 soft_F1=0.3303095810986729
+2026-12-17 23:52:58 | 启动: v06_focal_none_macrof1
+2026-12-17 23:56:13 | 完成: v06_focal_none_macrof1 | status=ok | 194.9s | soft_OA=0.3811848236077213 soft_F1=0.11984029143711958
+2026-12-17 23:56:13 | 启动: v07_cce_none_macrof1
+2026-12-17 23:58:40 | 完成: v07_cce_none_macrof1 | status=ok | 146.8s | soft_OA=0.39871311293543377 soft_F1=0.13861607007114
+2026-12-17 23:58:40 | 启动: v08_focal_none_loss
+2026-12-18 00:04:22 | 完成: v08_focal_none_loss | status=ok | 341.4s | soft_OA=0.45506989128023073 soft_F1=0.2708538477803122
+2026-12-18 00:04:22 | 启动: v09_focal_none_balacc
+2026-12-18 00:11:41 | 完成: v09_focal_none_balacc | status=ok | 439.0s | soft_OA=0.481029509651653 soft_F1=0.304668243179157
+2026-12-18 00:11:41 | 启动: v10_cce_none_oa_ls005
+2026-12-18 00:17:07 | 完成: v10_cce_none_oa_ls005 | status=ok | 326.6s | soft_OA=0.5187486132682494 soft_F1=0.30759810060112064
+2026-12-18 00:17:07 | 启动: v11_cce_none_oa_ls010
+2026-12-18 00:22:37 | 完成: v11_cce_none_oa_ls010 | status=ok | 330.2s | soft_OA=0.5027734635012203 soft_F1=0.2721103617168749
+2026-12-18 00:22:37 | 启动: v12_focal_none_oa_lr5e4
+2026-12-18 00:27:12 | 完成: v12_focal_none_oa_lr5e4 | status=ok | 274.2s | soft_OA=0.4579542933214999 soft_F1=0.2350585031749659
+2026-12-18 00:27:12 | 启动: v13_focal_none_oa_lr2e3
+2026-12-18 00:35:10 | 完成: v13_focal_none_oa_lr2e3 | status=ok | 478.1s | soft_OA=0.4581761704015975 soft_F1=0.26524529731467417
+2026-12-18 00:35:10 | 启动: v14_focal_none_oa_dropout02
+2026-12-18 00:40:43 | 完成: v14_focal_none_oa_dropout02 | status=ok | 333.1s | soft_OA=0.50654537386288 soft_F1=0.3683122186152758
+2026-12-18 00:40:43 | 启动: v15_focal_none_oa_dropout04
+2026-12-18 00:45:55 | 完成: v15_focal_none_oa_dropout04 | status=ok | 312.0s | soft_OA=0.3836254714887952 soft_F1=0.12776286446517568
+2026-12-18 00:45:55 | 启动: v16_focal_none_oa_wide512
+2026-12-18 00:51:11 | 完成: v16_focal_none_oa_wide512 | status=ok | 316.4s | soft_OA=0.5287330818726426 soft_F1=0.4200476189012674
+2026-12-18 00:51:11 | 启动: v17_focal_none_oa_narrow
+2026-12-18 00:55:01 | 完成: v17_focal_none_oa_narrow | status=ok | 229.4s | soft_OA=0.4508542267583759 soft_F1=0.2652808838423318
+2026-12-18 00:55:01 | 启动: v18_focal_none_oa_batch128
+2026-12-18 00:58:05 | 完成: v18_focal_none_oa_batch128 | status=ok | 184.0s | soft_OA=0.4650543598846239 soft_F1=0.25536858618050773
+2026-12-18 00:58:05 | 启动: v19_focal_none_oa_cosine
+2026-12-18 01:00:56 | 完成: v19_focal_none_oa_cosine | status=ok | 171.2s | soft_OA=0.3186154870201908 soft_F1=0.1146205280023631
+2026-12-18 01:00:56 | 启动: v20_focal_none_oa_phenology
+2026-12-18 01:06:59 | 完成: v20_focal_none_oa_phenology | status=ok | 363.1s | soft_OA=0.45285112047925447 soft_F1=0.24565559347900096
+2026-12-18 01:06:59 | 启动: v21_lnmlp_focal_none_oa
+2026-12-18 01:10:58 | 完成: v21_lnmlp_focal_none_oa | status=ok | 239.4s | soft_OA=0.4406478810738851 soft_F1=0.2621458764574466
+2026-12-18 01:10:58 | 启动: v22_resmlp_focal_none_oa
+2026-12-18 01:16:18 | 完成: v22_resmlp_focal_none_oa | status=ok | 319.5s | soft_OA=0.5424894608386953 soft_F1=0.44634568532611685
+2026-12-18 01:16:18 | 启动: v23_focal_none_oa_adamw
+2026-12-18 01:23:51 | 完成: v23_focal_none_oa_adamw | status=ok | 453.1s | soft_OA=0.481029509651653 soft_F1=0.32188496630688285
+2026-12-18 01:23:51 | 启动: v24_flat_focal_none_oa
+2026-12-18 01:28:14 | 完成: v24_flat_focal_none_oa | status=ok | 262.7s | soft_OA= soft_F1=
+2026-12-18 01:28:14 | 启动: v25_cce_balanced_phenology
+2026-12-18 01:35:53 | 完成: v25_cce_balanced_phenology | status=ok | 459.6s | soft_OA=0.2886620812070113 soft_F1=0.28115633988264843
+2026-12-18 01:35:53 | 启动: v26_focal_gamma1_oa
+2026-12-18 01:43:54 | 完成: v26_focal_gamma1_oa | status=ok | 480.8s | soft_OA=0.5001109385400488 soft_F1=0.3044215882746381
+2026-12-18 01:43:54 | 启动: r0_v22_resmlp_focal_none_oa_cce_bal_oa
+2026-12-18 01:48:21 | 完成: r0_v22_resmlp_focal_none_oa_cce_bal_oa | status=ok | 266.5s | soft_OA=0.48169514089194587 soft_F1=0.4197578085234721
+2026-12-18 01:48:21 | 启动: r0_v22_resmlp_focal_none_oa_cce_none_oa
+2026-12-18 01:52:25 | 完成: r0_v22_resmlp_focal_none_oa_cce_none_oa | status=ok | 244.9s | soft_OA=0.5460394941202574 soft_F1=0.433085508992974
+2026-12-18 01:52:25 | 启动: r0_v22_resmlp_focal_none_oa_focal_sqrt_oa
+2026-12-18 01:56:14 | 完成: r0_v22_resmlp_focal_none_oa_focal_sqrt_oa | status=ok | 228.8s | soft_OA=0.5029953405813179 soft_F1=0.4360969421376476
+2026-12-18 01:56:14 | 启动: r0_v22_resmlp_focal_none_oa_macrof1
+2026-12-18 01:59:01 | 完成: r0_v22_resmlp_focal_none_oa_macrof1 | status=ok | 166.6s | soft_OA=0.5140891945861993 soft_F1=0.41927200167433315
+2026-12-18 01:59:01 | 启动: r0_v22_resmlp_focal_none_oa_phenology
+2026-12-18 02:03:19 | 完成: r0_v22_resmlp_focal_none_oa_phenology | status=ok | 258.2s | soft_OA=0.5298424672731307 soft_F1=0.4502818916507679
+2026-12-18 02:03:19 | 启动: r0_v22_resmlp_focal_none_oa_lnmlp
+2026-12-18 02:06:00 | 完成: r0_v22_resmlp_focal_none_oa_lnmlp | status=ok | 160.5s | soft_OA=0.5058797426225871 soft_F1=0.419285468434557
+2026-12-18 02:06:00 | 启动: r0_v22_resmlp_focal_none_oa_lr5e4
+2026-12-18 02:10:23 | 完成: r0_v22_resmlp_focal_none_oa_lr5e4 | status=ok | 263.6s | soft_OA=0.561127135566896 soft_F1=0.47704075223240133
+2026-12-18 02:10:23 | 启动: r0_v22_resmlp_focal_none_oa_lr2e3
+2026-12-18 02:14:54 | 完成: r0_v22_resmlp_focal_none_oa_lr2e3 | status=ok | 271.3s | soft_OA=0.5003328156201464 soft_F1=0.38490187744132204
+2026-12-18 02:14:54 | 启动: r0_v22_resmlp_focal_none_oa_dropout02
+2026-12-18 02:19:43 | 完成: r0_v22_resmlp_focal_none_oa_dropout02 | status=ok | 288.2s | soft_OA=0.5451519857998669 soft_F1=0.4434309423872756
+2026-12-18 02:19:43 | 启动: r0_v22_resmlp_focal_none_oa_dropout04
+2026-12-18 02:26:08 | 完成: r0_v22_resmlp_focal_none_oa_dropout04 | status=ok | 385.0s | soft_OA=0.5096516529842468 soft_F1=0.39654952697604584
+2026-12-18 02:26:08 | 启动: r0_v22_resmlp_focal_none_oa_wide512
+2026-12-18 02:34:39 | 完成: r0_v22_resmlp_focal_none_oa_wide512 | status=ok | 511.4s | soft_OA=0.5269580652318615 soft_F1=0.431966227952224
+2026-12-18 02:34:39 | 启动: r0_v22_resmlp_focal_none_oa_cosine
+2026-12-18 02:42:03 | 完成: r0_v22_resmlp_focal_none_oa_cosine | status=ok | 444.1s | soft_OA=0.42600399378744175 soft_F1=0.2918844181637331
+2026-12-18 02:42:03 | 启动: abl_drop_terrain
+2026-12-18 02:51:16 | 完成: abl_drop_terrain | status=ok | 553.2s | soft_OA=0.5491457732416242 soft_F1=0.45623312772366675
+2026-12-18 02:51:16 | 启动: abl_drop_climate
+2026-12-18 03:39:55 | 完成: abl_drop_climate | status=ok | 2918.4s | soft_OA=0.5274018193920568 soft_F1=0.4341088848126498
+2026-12-18 03:39:55 | 启动: abl_drop_sr
+2026-12-18 04:23:34 | 完成: abl_drop_sr | status=ok | 2619.5s | soft_OA=0.5329487463944974 soft_F1=0.4436377358468405
+2026-12-18 04:23:34 | 启动: abl_drop_soil
+2026-12-18 04:51:45 | 完成: abl_drop_soil | status=ok | 1690.9s | soft_OA=0.5584646106057244 soft_F1=0.46303985555750676
+2026-12-18 04:51:45 | 启动: abl_spectral_only
+2026-12-18 05:45:57 | 完成: abl_spectral_only | status=ok | 3251.7s | soft_OA=0.5238517861104948 soft_F1=0.43697420856926367
+2026-12-18 05:45:57 | 启动: ens3_r0_v22_resmlp_focal_none_oa_lr
+2026-12-18 07:05:12 | 完成: ens3_r0_v22_resmlp_focal_none_oa_lr | status=ok | 4755.4s | soft_OA=0.5700022187708009 soft_F1=0.4832466709201214
+2026-12-18 07:05:12 | 启动: ens3_abl_drop_soil
+2026-12-18 08:06:07 | 完成: ens3_abl_drop_soil | status=ok | 3654.3s | soft_OA=0.5644552917683603 soft_F1=0.4780483902396397
