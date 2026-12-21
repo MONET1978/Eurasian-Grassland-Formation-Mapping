@@ -129,3 +129,25 @@ focal(α=.25, γ=2) + 无类别权重 + 验证 OA 早停(patience 30) + Adam lr=
   列标出了 `existing_point_overlay` / `simplified_polygon_overlay` / `ambiguous_polygon_overlay`。
 - 分区编号是**每个数据集与划分内**的编号，不可跨数据集直接比较；映射见 `tables/*_ecoregions.csv`。
 - 单一随机种子、28 轮上限、单一地理划分，区间只反映空间块重抽样（250 次），不含种子与留出区域变化。
+
+## 软先验方向（2026-12-18 新增）
+
+硬分区训练（按 zone 分别拟合）在 1217 与 best1218 口径下均只带来 MacroF1 的小幅正向倾向，
+OA 多数下降，且 49% 的 Alliance 仅出现在单一分区，切分主要损失共享样本量。因此新增
+`hierarchical_mlp/EA/MLP_4_hierarchy_EA_zone_prior1218.py`，改为**统一层次模型 + RESOLVE
+分区先验条件化**（不切分训练集）：
+
+- `--zone-mode none|film|prior|both`：none 为 best1218 对照；film 用分区嵌入 FiLM 调制
+  ResMLP 隐层（零初始化、训练期 zone dropout）；prior 将训练集估计的 `log P(zone|class)`
+  作为可调权重的 logit 先验；both 同时启用。
+- 数据与训练口径对齐 best1218（EA_CA_traindata_deleted1217.csv、分层 7:1:2、ResMLP
+  256×3、focal α=0.25/γ=2、OA 早停、软路由），并支持 `--split spatial` 做空间留出对照。
+
+首轮单种子（seed 42，200 轮，MPS）结果：
+- 分层随机切分：none 软路由 OA 56.11%；film 54.07%、prior 53.03%、both 54.00%（均下降）。
+  诊断显示基线 1,978 个错误中 99.65% 的预测类在样本所属分区的训练集里也出现过（跨区错误仅 7 个），
+  主要混淆对为同域共存群系，分区先验缺少可纠正的跨区错误空间。
+- 空间留出：none 软路由 OA 25.65%；prior 26.73%、both 26.76%（both 配对 CI +0.11～+2.22pp），
+  但 MacroF1 基本持平；prior 的 Formation MacroF1 下降 2.1pp。结论属单种子、单一划分下的初步证据，
+  采用前需多种子与多地理留出复核。
+
