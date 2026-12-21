@@ -86,6 +86,14 @@ $P -B $S/refine_resolve.py block --tag v02 --device mps      # 需先有 pilot_m
 
 `--tag` 控制输出目录，已存在的目录不会被覆盖（`mkdir(exist_ok=False)`）。
 
+`--preset best1218`（2026-12-18 新增）把配对训练口径同步到
+`MLP_4_hierarchy_EA_best1218` 最新模型：ResMLP(256×3, LayerNorm+SiLU, Dropout .3) +
+focal(α=.25, γ=2) + 无类别权重 + 验证 OA 早停(patience 30) + Adam lr=5e-4/L2=1e-3，
+另在 predictions.csv 与 metrics.csv 中输出 `*_num_soft` 软路由列
+（P(a)=Σ_f P(f)·P(a|f)，与硬路由并列评估）。默认 `--preset 1217` 保持原口径不变。
+已有运行：`results/1217_regional_partition/best1218sync_merged315_block/`
+（MPS，单种子，epochs 120）。
+
 ## 与 1217 原实现的差异
 
 - 模型入口：原版 `import MLP_4_hierarchy_QTP1207 / MLP_4_hierarchy1215_EA352`，本版统一改为

@@ -60,7 +60,8 @@ def task(d, x, tr, va, cfg, path, name, level, kind):
     va = va[np.isin(y[va], labels)]
     if len(labels) == 1:
         dump(path / "constant.json", {"label": str(labels[0])})
-        return lambda xx: np.repeat(labels[0], len(xx))
+        return (lambda xx: np.repeat(labels[0], len(xx)),
+                lambda xx: np.ones((len(xx), 1), dtype=np.float32))
     if not len(va):
         # 原 QTP 分支在没有验证点时不更新首个最优分数，这里改走 EA 的训练损失选轮次路径，
         # 并把损失换成 CCE（与原版 task() 的重建方式一致）。
@@ -74,7 +75,14 @@ def task(d, x, tr, va, cfg, path, name, level, kind):
     core.save_classifier(model, path / "model.pt")
     dump(path / "fit.json", {"labels": [str(v) for v in labels], "train": len(tr),
                              "validation": len(va), "engine": kind, "history": h})
-    return lambda xx: labels[core.predict_proba(model, xx, device, 16384).argmax(axis=1)]
+
+    def predict(xx):
+        return labels[core.predict_proba(model, xx, device, 16384).argmax(axis=1)]
+
+    def probabilities(xx):
+        return core.predict_proba(model, xx, device, 16384)
+
+    return predict, probabilities
 
 
 def fit_scope(d, raw, scope_tr, scope_va, apply, cfg, folder, minimum, kind):
@@ -90,23 +98,36 @@ def fit_scope(d, raw, scope_tr, scope_va, apply, cfg, folder, minimum, kind):
     np.savez(folder / "preprocessing.npz",
              median=imputer.statistics_, mean=scaler.mean_, scale=scaler.scale_)
     x = scaler.transform(imputer.transform(raw)).astype(np.float32)
-    fp = task(d, x, tr, scope_va, cfg, folder / "formation",
-              str(folder.name) + "/formation", "Formation", kind)
+    fp, fp_proba = task(d, x, tr, scope_va, cfg, folder / "formation",
+                        str(folder.name) + "/formation", "Formation", kind)
     pred_f = fp(x[apply])
+    forms = np.unique(d.Formation.iloc[tr].to_numpy())
     pred_a = np.full(len(apply), -1, dtype=np.int64)
-    for i, f in enumerate(np.unique(d.Formation.iloc[tr])):
+    children = []
+    for i, f in enumerate(forms):
         tr_f = tr[d.Formation.iloc[tr].eq(f).to_numpy()]
         va_f = scope_va[d.Formation.iloc[scope_va].eq(f).to_numpy()]
-        ap = task(d, x, tr_f, va_f, cfg, folder / f"child_{i:02d}",
-                  str(folder.name) + "/" + f, "num", kind)
+        ap, ap_proba = task(d, x, tr_f, va_f, cfg, folder / f"child_{i:02d}",
+                            str(folder.name) + "/" + f, "num", kind)
+        child_labels = np.unique(d.num.iloc[tr_f].to_numpy())
+        children.append((ap, ap_proba, child_labels))
         mask = pred_f == f
         if mask.any():
             pred_a[mask] = ap(x[apply[mask]])
     assert np.all(pred_a >= 0)
+    # 软路由（best1218 推理口径）：P(a) = Σ_f P(f) · P(a|f)，对层次概率严格边缘化，
+    # 避免父模型一次硬判决错误直接导致子模型路由错误。
+    alliance_labels = np.unique(d.num.iloc[tr].to_numpy())
+    soft = np.zeros((len(apply), len(alliance_labels)), dtype=np.float32)
+    parent_proba = fp_proba(x[apply])
+    for i, (ap, ap_proba, child_labels) in enumerate(children):
+        cols = np.searchsorted(alliance_labels, child_labels)
+        soft[:, cols] += parent_proba[:, i:i + 1] * ap_proba(x[apply])
+    pred_a_soft = alliance_labels[soft.argmax(axis=1)]
     dump(folder / "scope.json", {"train_count": len(tr),
                                  "train_classes": sorted(d.num.iloc[tr].unique().tolist()),
                                  "validation_rows": len(scope_va)})
-    return pred_f, pred_a
+    return pred_f, pred_a, pred_a_soft
 
 
 def get_metrics(y, p, labels):
@@ -117,12 +138,18 @@ def get_metrics(y, p, labels):
 
 def score(pred, folder):
     metrics = []
+    levels = ["Formation", "num"] + (["num_soft"] if "unified_num_soft" in pred.columns else [])
+
+    def truth(level):
+        # num_soft 的真值列仍是 num（软路由只改变 Alliance 的推理方式）
+        return "num" if level == "num_soft" else level
+
     for subset, mask in [("all_test", np.ones(len(pred), dtype=bool)),
                          ("common_global_train_classes", pred.class_supported.to_numpy())]:
         t = pred.loc[mask]
         for mode in ["unified", "regional"]:
-            for level in ["Formation", "num"]:
-                y = t[level].to_numpy()
+            for level in levels:
+                y = t[truth(level)].to_numpy()
                 p = t[f"{mode}_{level}"].to_numpy()
                 labels = np.union1d(y, p)
                 m = get_metrics(y, p, labels)
@@ -143,8 +170,8 @@ def score(pred, folder):
     rng = np.random.default_rng(42)
     draws = [np.concatenate([groups[j] for j in rng.integers(0, len(groups), len(groups))])
              for _ in range(250)]
-    for level in ["Formation", "num"]:
-        y = t[level].to_numpy()
+    for level in levels:
+        y = t[truth(level)].to_numpy()
         u = t[f"unified_{level}"].to_numpy()
         r = t[f"regional_{level}"].to_numpy()
         labels = np.unique(y)
@@ -164,8 +191,8 @@ def score(pred, folder):
     per_zone = []
     for zone, t in pred.groupby("zone"):
         for mode in ["unified", "regional"]:
-            for level in ["Formation", "num"]:
-                y = t[level].to_numpy()
+            for level in levels:
+                y = t[truth(level)].to_numpy()
                 p = t[f"{mode}_{level}"].to_numpy()
                 per_zone.append({"zone": zone, "model": mode, "level": level,
                                  **get_metrics(y, p, np.union1d(y, p))})
@@ -176,7 +203,23 @@ def build_config(dataset, args):
     base = dict(epochs=args.epochs, batch_size=64, seed=42,
                 early_stopping_patience=10, device=args.device)
     cfg = core.ExperimentConfig(**base)
-    if ENGINE_KIND[dataset] == "ea352":
+    if args.preset == "best1218":
+        # 同步 MLP_4_hierarchy_EA_best1218 的最新模型口径：
+        # ResMLP(256×3, LayerNorm+SiLU, Dropout .3) + focal(α=.25, γ=2) + 无类别权重
+        # + 验证集 OA 早停(patience 30) + AdamW lr=5e-4 + L2=1e-3；推理为软路由。
+        cfg.arch = "resmlp"
+        cfg.activation = "silu"
+        cfg.hidden_units = (256, 256, 256)
+        cfg.dropout = 0.3
+        cfg.loss = "focal"
+        cfg.alpha = 0.25
+        cfg.gamma = 2.0
+        cfg.class_weight_mode = "none"
+        cfg.monitor = "oa"
+        cfg.learning_rate = 5e-4
+        cfg.l2 = 1e-3
+        cfg.early_stopping_patience = 30
+    elif ENGINE_KIND[dataset] == "ea352":
         cfg.gamma = 1.
         cfg.class_weight_mode = "none"
         cfg.na_policy = "median"
@@ -193,13 +236,15 @@ def main():
     parser.add_argument("protocol", choices=["block", "east_holdout"])
     parser.add_argument("--epochs", type=int, default=28)
     parser.add_argument("--tag", default="pilot")
+    parser.add_argument("--preset", choices=["1217", "best1218"], default="1217",
+                        help="1217=原配对口径；best1218=同步最新 ResMLP+focal+OA早停+软路由模型")
     parser.add_argument("--device", choices=["cpu", "mps"], default="cpu")
     parser.add_argument("--local-minimum", type=int, default=0,
                         help="0 表示复用全域训练类门槛，不额外追加区内门槛")
     args = parser.parse_args()
     if args.device == "mps" and not torch.backends.mps.is_available():
         raise RuntimeError("MPS is not available in this process")
-    kind = ENGINE_KIND[args.dataset]
+    kind = ENGINE_KIND[args.dataset] if args.preset == "1217" else "best1218"
     folder = RESULTS / f"{args.tag}_{args.dataset}_{args.protocol}"
     folder.mkdir(parents=True, exist_ok=False)
     logging.basicConfig(level=logging.INFO,
@@ -229,8 +274,8 @@ def main():
               "val_retained": len(va), "test_all": len(te)}
     dump(folder / "config.json", config)
     (folder / "features.json").write_text(json.dumps(feat, indent=2))
-    uf, ua = fit_scope(d, raw, tr, va, te, cfg, folder / "unified", 0, kind)
-    rf, ra = uf.copy(), ua.copy()
+    uf, ua, ua_soft = fit_scope(d, raw, tr, va, te, cfg, folder / "unified", 0, kind)
+    rf, ra, ra_soft = uf.copy(), ua.copy(), ua_soft.copy()
     route = np.full(len(te), "unified_fallback", dtype=object)
     for z in sorted(set(d.zone.iloc[te]) - {-1}):
         chosen = d.zone.iloc[te].eq(z).to_numpy()
@@ -239,13 +284,15 @@ def main():
         result = fit_scope(d, raw, ztr, zva, te[chosen], cfg, folder / f"region_{z}",
                            args.local_minimum, kind)
         if result is not None:
-            rf[chosen], ra[chosen] = result
+            rf[chosen], ra[chosen], ra_soft[chosen] = result
             route[chosen] = "regional"
     pred = d.iloc[te][metadata.columns].copy()
     pred["unified_Formation"] = uf
     pred["unified_num"] = ua
+    pred["unified_num_soft"] = ua_soft
     pred["regional_Formation"] = rf
     pred["regional_num"] = ra
+    pred["regional_num_soft"] = ra_soft
     pred["route"] = route
     pred.to_csv(folder / "predictions.csv", index=False)
     score(pred, folder)
