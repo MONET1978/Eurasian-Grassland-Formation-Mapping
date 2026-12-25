@@ -599,7 +599,7 @@ def process_tile(tile: Path, paths: dict, predictor: HierarchyPredictor,
         for layer, dst in dsts.items():
             dst.set_band_description(1, f"{layer}_pred")
             dst.update_tags(1, model_dir=str(args.model_dir),
-                            description=f"eaca352_best1218 {layer} prediction")
+                            description=f"{Path(args.model_dir).name} {layer} prediction")
 
         mask_mode = getattr(args, "qtp_mask_mode", "exclude")
         mask_zero = getattr(args, "qtp_mask_value", "nodata") == "zero"
@@ -695,10 +695,14 @@ def process_tile(tile: Path, paths: dict, predictor: HierarchyPredictor,
                             f_pred, a_pred, conf, dis = predict_valid_pixels(
                                 predictor, X_raw, args.batch_size, device)
 
-                            out_blocks["alliance"][valid] = a_pred
-                            out_blocks["formation"][valid] = f_pred.astype(np.uint8)
-                            out_blocks["confidence"][valid] = conf
-                            out_blocks["disagreement"][valid] = dis
+                            if "alliance" in out_blocks:
+                                out_blocks["alliance"][valid] = a_pred
+                            if "formation" in out_blocks:
+                                out_blocks["formation"][valid] = f_pred.astype(np.uint8)
+                            if "confidence" in out_blocks:
+                                out_blocks["confidence"][valid] = conf
+                            if "disagreement" in out_blocks:
+                                out_blocks["disagreement"][valid] = dis
 
                             n_valid = int(valid.sum())
                             stats["valid_pixels"] += n_valid
@@ -898,8 +902,14 @@ def write_run_outputs(out_dir: Path, args, predictor: HierarchyPredictor,
     }
     (out_dir / "run_summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-    pd.DataFrame(tile_rows).sort_values("tile").to_csv(
-        out_dir / "tile_stats.csv", index=False, encoding="utf-8-sig")
+    tile_cols = ["tile", "width", "height", "total_pixels", "valid_pixels",
+                 "valid_fraction", "qtp_inside_pixels", "masked_out_valid_pixels",
+                 "mean_confidence", "conf_lt_0.5_frac", "disagree_any_frac",
+                 "n_predicted_classes", "elapsed_sec", "pixels_per_sec"]
+    tile_df = pd.DataFrame(tile_rows, columns=tile_cols)
+    if not tile_df.empty:
+        tile_df = tile_df.sort_values("tile")
+    tile_df.to_csv(out_dir / "tile_stats.csv", index=False, encoding="utf-8-sig")
 
     # class_summary.csv：带预测像元数的类别表
     class_rows = []
