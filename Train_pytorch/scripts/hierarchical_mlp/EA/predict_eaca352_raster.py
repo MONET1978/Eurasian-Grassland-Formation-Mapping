@@ -134,6 +134,12 @@ def parse_args(argv=None) -> argparse.Namespace:
                         help="exclude=屏蔽 QTP（默认）；only=只保留 QTP 内预测（用于 QTP 单独模型）")
     parser.add_argument("--qtp-mask-value", choices=["nodata", "zero"], default="nodata",
                         help="被屏蔽像元的输出值：nodata（推荐）或 0；注意 Alliance 0 本身是有效类别")
+    parser.add_argument("--na-values", type=Path, default=None,
+                        help="可选：手动指定插补值 npy（长度=特征数）；用于训练时 na_policy=drop、"
+                             "模型目录没有 na_values.npy 的情况")
+    parser.add_argument("--na-csv", type=Path, default=None,
+                        help="可选：从样点 CSV 计算逐特征中位数（忽略 NaN）作为插补值；"
+                             "与 --na-values 二选一")
     return parser.parse_args(argv)
 
 
@@ -618,6 +624,9 @@ def process_tile(tile: Path, paths: dict, predictor: HierarchyPredictor,
             "qtp_mask_mode": mask_mode if qtp_mask is not None else None,
             "qtp_mask_value": getattr(args, "qtp_mask_value", "nodata")
             if qtp_mask is not None else None,
+            "nodata_policy": args.nodata_policy,
+            "min_valid_bands": (int(args.min_valid_bands)
+                                if args.nodata_policy == "impute" else None),
         }
         blocks_total = math.ceil(H / args.block_size) * math.ceil(W / args.block_size)
         t0 = time.time()
@@ -982,6 +991,32 @@ def main(argv=None) -> int:
     if predictor.gates is not None:
         log("提示：模型含 rare_gates，脚本将退回 HierarchyPredictor.predict（不输出种子不一致）")
 
+    if args.nodata_policy == "impute":
+        n_feat = len(predictor.feature_columns)
+        cur = predictor.na_values
+        if cur is None or len(cur) < n_feat:
+            if args.na_values is not None:
+                vals = np.load(args.na_values).astype(np.float32).ravel()
+                src_desc = str(args.na_values)
+            elif args.na_csv is not None:
+                log(f"模型目录无 na_values.npy，改由 {args.na_csv} 计算逐特征中位数作为插补值")
+                df = pd.read_csv(args.na_csv, usecols=predictor.feature_columns)
+                raw = df[predictor.feature_columns].to_numpy(dtype=np.float64)
+                med = np.nanmedian(np.where(np.isfinite(raw), raw, np.nan), axis=0)
+                vals = np.where(np.isfinite(med), med, 0.0).astype(np.float32)
+                src_desc = str(args.na_csv)
+            else:
+                raise SystemExit(
+                    "nodata_policy=impute 但模型目录中没有可用的 na_values.npy（训练时 na_policy=drop "
+                    "不会保存插补值）。请用 --na-csv traindata\\QTP_traindata1207.csv 从样点表计算中位数，"
+                    "或用 --na-values 指定 npy 文件")
+            if len(vals) != n_feat:
+                raise SystemExit(f"插补值长度 {len(vals)} != 模型特征数 {n_feat}")
+            predictor.na_values = vals
+            log(f"插补值已就绪（来源：{src_desc}，{n_feat} 维）")
+        else:
+            log(f"插补值来自模型目录 na_values.npy（{n_feat} 维）")
+
     args.out_dir.mkdir(parents=True, exist_ok=True)
     legend = build_legend_rows(predictor)
     pd.DataFrame(legend).to_csv(
@@ -1015,11 +1050,15 @@ def main(argv=None) -> int:
                 expected_mask = str(qtp_mask.path) if qtp_mask is not None else None
                 expected_mode = args.qtp_mask_mode if qtp_mask is not None else None
                 expected_val = args.qtp_mask_value if qtp_mask is not None else None
+                expected_min_valid = (args.min_valid_bands
+                                      if args.nodata_policy == "impute" else None)
                 if (done_st.get("qtp_mask") != expected_mask
                         or done_st.get("qtp_mask_mode") != expected_mode
-                        or done_st.get("qtp_mask_value") != expected_val):
+                        or done_st.get("qtp_mask_value") != expected_val
+                        or done_st.get("nodata_policy") != args.nodata_policy
+                        or done_st.get("min_valid_bands") != expected_min_valid):
                     can_skip = False
-                    log(f"[{ti}/{len(tiles)}] 已有输出但 QTP 屏蔽配置不同，重算：{tile.name}")
+                    log(f"[{ti}/{len(tiles)}] 已有输出但掩膜/缺失策略不同，重算：{tile.name}")
             except Exception:
                 can_skip = False
         if can_skip:
